@@ -189,6 +189,9 @@ function handleControl(msg) {
 
 function onRtcState(st) {
   if (st === 'connected' || st === 'channel-open') {
+    clearTimeout(connectWatchdog); connectWatchdog = null;
+    S.connectingPairId = null;
+    setConnectBanner('');
     S.connected = true;
     $('pairScreen').hidden = true;
     $('rail').hidden = false;
@@ -207,9 +210,37 @@ function onRtcState(st) {
   }
 }
 
+let connectWatchdog = null;
+let connectBannerEl = null;
+function setConnectBanner(text, isError = false) {
+  const ps = $('pairScreen');
+  if (!ps) return;
+  if (!connectBannerEl || !connectBannerEl.parentNode) {
+    connectBannerEl = document.createElement('div');
+    connectBannerEl.id = 'mConnectBanner';
+    ps.insertBefore(connectBannerEl, ps.firstChild);
+  }
+  connectBannerEl.style.cssText = 'margin:0 0 14px;padding:12px 14px;border-radius:14px;font-size:13px;line-height:1.5;text-align:left;'
+    + (text ? '' : 'display:none;')
+    + (isError
+      ? 'background:rgba(210,55,55,.2);color:#ff9c9c;border:1px solid rgba(255,110,110,.4);'
+      : 'background:rgba(48,118,255,.2);color:#9cc6ff;border:1px solid rgba(96,158,255,.4);');
+  connectBannerEl.textContent = text || '';
+}
+
+function resetConnectUi(msg = '', isError = false) {
+  clearTimeout(connectWatchdog); connectWatchdog = null;
+  S.connectingPairId = null;
+  setConnectBanner(msg, isError);
+  document.querySelectorAll('.recent-item').forEach((b) => { b.disabled = false; });
+  document.querySelectorAll('.m-dev-sub').forEach((s) => { s.textContent = '永久配对 · 点击一键直连'; });
+}
+
 async function beginSession(conf) {
   stopSession();
   S.session = { ...conf, deviceId: S.deviceId };
+  S.connectingPairId = conf.pairId || 'connecting';
+  setConnectBanner('正在连接「' + (conf.peerDeviceName || '远程电脑') + '」… 请保持电脑端 RemoteDesk 处于打开状态');
   $('deviceName').textContent = conf.peerDeviceName || '远程电脑';
   $('onlineDot').style.background = 'var(--yellow)';
   $('latencyMs').textContent = '--';
@@ -223,7 +254,28 @@ async function beginSession(conf) {
     onTrack: (stream) => { $('remoteVideo').srcObject = stream; },
     onControl: handleControl,
   });
-  await S.rtc.start(S.session);
+  try {
+    await S.rtc.start(S.session);
+  } catch (e) {
+    stopSession();
+    resetConnectUi('启动连接失败：' + e.message, true);
+    throw e;
+  }
+  // 20 秒连接看门狗：超时自动释放本地会话并给出明确原因，绝不无限干等
+  clearTimeout(connectWatchdog);
+  connectWatchdog = setTimeout(async () => {
+    if (!S.connected && S.connectingPairId) {
+      const old = S.session;
+      stopSession();
+      S.session = null;
+      resetConnectUi('连接超时：电脑未响应或未建立直连。请确认电脑端 RemoteDesk 已打开并登录同一网络后重试。', true);
+      toast('连接超时，未进入远程画面', true);
+      renderRecent();
+      if (old?.pairId) {
+        try { await S.cloud.release({ pairId: old.pairId, longCode: old.longCode, deviceId: S.deviceId }); } catch (_) {}
+      }
+    }
+  }, 20000);
   if (conf.mode === 'permanent') {
     saved.recent = [{
       pairId: conf.pairId, peerDeviceId: conf.peerDeviceId,
@@ -236,6 +288,7 @@ async function beginSession(conf) {
 }
 
 function stopSession() {
+  clearTimeout(connectWatchdog); connectWatchdog = null;
   clearInterval(S.pingTimer);
   S.connected = false;
   if (S.rtc) { S.rtc.stop(); S.rtc = null; }
@@ -253,6 +306,8 @@ async function endSession(release = true) {
   $('rail').hidden = true;
   closePanels();
   $('tutorialOverlay').hidden = true;
+  S.connectingPairId = null;
+  setConnectBanner('');
   renderRecent();
   if (release && session?.pairId) {
     try { await S.cloud.release({ pairId: session.pairId, longCode: session.longCode, deviceId: S.deviceId }); } catch (_) {}
@@ -308,11 +363,16 @@ function renderRecent() {
     name.textContent = p.peerDeviceName || '已配对电脑';
     const sub = document.createElement('span');
     sub.className = 'm-dev-sub';
-    sub.textContent = '永久配对 · 一键直连';
+    sub.textContent = '永久配对 · 点击一键直连';
     btn.appendChild(name);
     btn.appendChild(sub);
     btn.onclick = async () => {
+      // 防连击：正在连接时绝不反复 stopSession 重建 WebRTC（反复重连正是之前点几十下进不去的原因之一）
+      if (S.connectingPairId) { toast('正在连接电脑，请稍候…'); return; }
+      if (S.connected) { toast('已在远程控制中'); return; }
       btn.disabled = true;
+      sub.textContent = '正在连接…';
+      toast('正在请求电脑连接…');
       try {
         const conf = await S.cloud.quick({
           pairId: p.pairId, longCode: p.longCode, peerDeviceId: p.peerDeviceId || '',
@@ -323,8 +383,11 @@ function renderRecent() {
           peerDeviceId: conf.peerDeviceId || p.peerDeviceId, peerDeviceName: conf.peerDeviceName || p.peerDeviceName,
           mode: 'permanent',
         });
-      } catch (e) { toast(e.message, true); }
-      finally { btn.disabled = false; }
+        if (S.connectingPairId) sub.textContent = '连接握手中…';
+      } catch (e) {
+        resetConnectUi('连接失败：' + e.message, true);
+        toast(e.message, true);
+      } finally { btn.disabled = false; }
     };
     const del = document.createElement('button');
     del.type = 'button';

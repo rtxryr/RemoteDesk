@@ -295,7 +295,7 @@ async function quickConnect(pair) {
     await beginSession({
       pairId: res.pairId,
       longCode: pair.longCode,
-      peerDeviceId: pair.peerDeviceId,
+      peerDeviceId: res.peerDeviceId || pair.peerDeviceId,
       peerDeviceName: pair.peerDeviceName,
       mode: 'permanent',
       role: pair.role,
@@ -478,6 +478,7 @@ async function beginSession(session) {
       quality: S.quality,
       onState: (st) => {
         if (st === 'connected' || st === 'channel-open') {
+          clearTimeout(S.connectTimer); S.connectTimer = null;
           setStatus('已直连 · P2P', 'connected');
           $('placeholder').hidden = true;
         } else if (st === 'failed') {
@@ -516,17 +517,27 @@ async function beginSession(session) {
     if (session.mode === 'permanent') savePermanentPair(session);
     setFlow('flowStepsHost', 4, 'done');
     setFlow('flowStepsCtrl', 4, 'done');
+    // 25 秒握手看门狗：超时未建立直连则释放 S.session 并重启常驻监听，避免卡死拒绝后续手机请求
+    clearTimeout(S.connectTimer);
+    S.connectTimer = setTimeout(() => {
+      if (S.session === session) {
+        toast('连接超时未建立 P2P 直连，已自动释放会话，可重新点击', 'error');
+        endSession(false).finally(() => startPermanentListener());
+      }
+    }, 25000);
   } catch (e) {
     console.error('[beginSession]', e);
     setStatus('会话启动失败', 'error');
     toast('会话启动失败：' + e.message, 'error');
-    await endSession(false);
+    await endSession(false).catch(() => {});
+    startPermanentListener();
   }
 }
 
 async function endSession(release = true) {
   const session = S.session;
-  if (!session) return;
+  clearTimeout(S.connectTimer); S.connectTimer = null;
+  if (!session) { startPermanentListener(); return; }
   S.session = null;
   if (session.role === 'host') {
     rd.agentCmd({ type: 'privacy_off' });
@@ -562,6 +573,7 @@ async function endSession(release = true) {
     }
   }
   renderPairs();
+  startPermanentListener();
 }
 
 function setupInputForwarding() {
@@ -624,22 +636,33 @@ function setupInputForwarding() {
 }
 
 function startPermanentListener() {
-  clearInterval(S.listenerTimer);
-  S.listenerTimer = setInterval(async () => {
-    if (S.session || S.pending || S.closing) return;
-    for (const p of (S.config.permanentPairs || [])) {
-      if (S.session || S.pending) break;
-      try {
-        const res = await S.cloud.getSignal({ pairId: p.pairId, longCode: p.longCode, deviceId: S.config.deviceId, wait: 20 });
-        const hello = (res.messages || []).find((m) => m.type === 'hello');
-        if (hello && hello.from === p.peerDeviceId) {
-          await rd.focus();
-          toast(`永久配对设备「${p.peerDeviceName}」请求一键连接`, 'ok');
-          await quickConnect(p);
+  // 使用代数令牌防止旧循环未退出与新循环重叠互相吞信令；启动后立即开始首次轮询（不再干等 22 秒）
+  S.listenerGen = (S.listenerGen || 0) + 1;
+  const myGen = S.listenerGen;
+  (async () => {
+    while (myGen === S.listenerGen && !S.session && !S.pending && !S.closing) {
+      const pairs = (S.config.permanentPairs || []).filter((p) => p && p.role === 'host' && p.pairId && p.longCode);
+      if (!pairs.length) { await new Promise((r) => setTimeout(r, 5000)); continue; }
+      for (const p of pairs) {
+        if (myGen !== S.listenerGen || S.session || S.pending || S.closing) break;
+        try {
+          const res = await S.cloud.getSignal({ pairId: p.pairId, longCode: p.longCode, deviceId: S.config.deviceId, wait: 4 });
+          if (myGen !== S.listenerGen || S.session || S.pending || S.closing) break;
+          // hello 或 offer 都视为对方发来的连接请求（hello 由本端拉起会话后主动发 offer 完成握手）
+          const reqMsg = (res.messages || []).find((m) => (m.type === 'hello' || m.type === 'offer') && m.from && m.from !== S.config.deviceId);
+          if (reqMsg) {
+            await rd.focus().catch(() => {});
+            toast(`永久配对设备「${p.peerDeviceName || '设备'}」请求一键连接`, 'ok');
+            await quickConnect(p);
+            break;
+          }
+        } catch (_) {
+          await new Promise((r) => setTimeout(r, 2000));
         }
-      } catch (_) { /* 后台静默重试 */ }
+      }
+      if (myGen === S.listenerGen) await new Promise((r) => setTimeout(r, 600));
     }
-  }, 22000);
+  })().catch(() => {});
 }
 
 const ICON_MAX = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2"></rect></svg>';

@@ -547,6 +547,35 @@ static bool ExtractZip(const std::wstring& zipPath, const std::wstring& targetDi
     return ok;
 }
 
+// 将卸载入口写入 Windows「设置 - 应用」列表，卸载字符串指向软件目录内的 Uninstall.exe
+static void RegisterUninstallEntry(const std::wstring& dir) {
+    std::wstring unExe = dir + L"\\Uninstall.exe";
+    if (GetFileAttributesW(unExe.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        RunLog("Uninstall.exe not found in targetDir, skip uninstall registry");
+        return;
+    }
+    HKEY hKey = nullptr;
+    LONG rc = RegCreateKeyExW(HKEY_CURRENT_USER,
+        L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\RemoteDesk",
+        0, nullptr, REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, nullptr, &hKey, nullptr);
+    if (rc != ERROR_SUCCESS || !hKey) { RunLog("RegCreateKey uninstall failed rc=%ld", rc); return; }
+    auto setSz = [&](const wchar_t* name, const std::wstring& val) {
+        RegSetValueExW(hKey, name, 0, REG_SZ, (const BYTE*)val.c_str(), (DWORD)((val.size() + 1) * sizeof(wchar_t)));
+    };
+    setSz(L"DisplayName", L"RemoteDesk");
+    setSz(L"DisplayVersion", L"0.0.4");
+    setSz(L"Publisher", L"RemoteDesk");
+    setSz(L"DisplayIcon", dir + L"\\RemoteDesk.exe");
+    setSz(L"InstallLocation", dir);
+    setSz(L"UninstallString", L"\"" + unExe + L"\"");
+    DWORD one = 1, estSize = 260000;
+    RegSetValueExW(hKey, L"NoModify", 0, REG_DWORD, (const BYTE*)&one, sizeof(one));
+    RegSetValueExW(hKey, L"NoRepair", 0, REG_DWORD, (const BYTE*)&one, sizeof(one));
+    RegSetValueExW(hKey, L"EstimatedSize", 0, REG_DWORD, (const BYTE*)&estSize, sizeof(estSize));
+    RegCloseKey(hKey);
+    RunLog("registered uninstall entry dir=%s", WideToUtf8(dir).c_str());
+}
+
 static void InstallWorker(const std::wstring& targetDir) {
     g_finished.store(false);
     RunLog("=== InstallWorker start dir=%s ===", WideToUtf8(targetDir).c_str());
@@ -566,6 +595,7 @@ static void InstallWorker(const std::wstring& targetDir) {
         if (!EnsureDir(targetDir)) throw std::runtime_error("无法创建安装目录，请检查权限或换一个位置");
         if (!ExtractZip(zip, targetDir)) throw std::runtime_error("安装包解压失败，文件可能不完整");
         RunLog("extract finished to %s", WideToUtf8(targetDir).c_str());
+        RegisterUninstallEntry(targetDir);
         Report(100, L"安装完成", APP_NAME);
         Sleep(260);
         ReportDone();

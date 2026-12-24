@@ -10,7 +10,9 @@ RemoteDesk 是一款轻量级远程电脑控制软件，通过 **4 位邀请码�
 - **内置原生采集代理（免 Python）**：`client/rd_agent.exe`（C++ / Win32 GDI + WIC JPEG，`/MT` 静态链接 CRT，仅依赖系统 DLL）直接随客户端分发，无需目标机器安装 Python 或 Pillow；找不到该 exe 时才回退 `win32_agent.py`。
 - **五档画质调节**：内置多档画质/码率档位与自适应调节（`client/renderer/quality.js`）。
 - **独立 Android App 界面与平台 API**：APK 内嵌独立重做的原生风 App 首页（非官网网页），通过 SoftHub `/api/rd/android/latest` 与 `/api/rd/software/latest` 拉取版本与包大小并检查更新；外部链接一律交给系统浏览器打开，不在 App 内变成官网。
-- **永久配对一键直连**：服务端兼容按 `pairId` 或 `peerDeviceId` 匹配永久配对记录，并将配对关系持久化到云端 KV，重部署或重启不丢。
+- **永久配对一键直连**：服务端兼容按 `pairId` 或 `peerDeviceId` 匹配永久配对记录，并将配对关系持久化到云端 KV，重部署或重启不丢；电脑端空闲常驻监听（启动即轮询、防重叠代数令牌），收到手机端 `hello`/`offer` 自动拉起被控会话；两端会话带连接看门狗自动释放卡死状态。
+- **手机端防连击与连接状态反馈**：点击设备卡片显示「正在连接」状态条并锁定防连击（避免反复 `stopSession` 重建连接），WebRTC 连通后才切入远程画面；20 秒超时给出明确提示并自动清理本地会话。
+- **安装目录自带卸载程序（`Uninstall.exe`）**：双击弹出确认弹窗（是 / 否），点「否」不做任何修改；点「是」结束安装目录内的 `RemoteDesk.exe`/`rd_agent.exe` 等进程，删除指向本目录的桌面/开始菜单/任务栏快捷方式和 Windows「应用」卸载注册项，清空并自删整个软件目录。**绝不删除安装器 `RemoteDesk SETUP.exe`**，且带目录安全校验（拒绝在磁盘根目录、桌面或下载目录根层执行清空）。
 - **网页版自适应手机/电脑界面**：统一单文件网页客户端根据设备类型自动切换手机触屏界面或电脑桌面键鼠远控界面。
 
 ## 目录结构
@@ -40,7 +42,11 @@ RemoteDesk/
 │   ├── build-setup.js          # MSVC 编译与打包脚本
 │   └── _sdk/                   # WebView2 头文件/静态库与 miniz 源码
 ├── build/
-│   └── package.js              # 免安装便携目录与分发 ZIP 打包脚本
+│   └── package.js              # 免安装便携目录与分发 ZIP 打包脚本（自动把 Uninstall.exe 放进 zip 根目录）
+├── uninstall/                  # 卸载程序（C++ Win32 原生确认弹窗，/MT 静态链接）
+│   ├── uninstall.cpp           # 确认弹窗、进程清理、快捷方式/注册项删除、自删除批处理逻辑
+│   ├── build-uninstall.js      # MSVC 编译脚本（嵌入图标与 PerMonitorV2 DPI 清单）
+│   └── Uninstall.exe           # 预编译卸载器（安装后位于软件目录根下）
 ├── android/                    # Android 客户端源码（纯 Java + WebView）
 │   ├── AndroidManifest.xml
 │   ├── src/                    # Java 源码
@@ -135,14 +141,22 @@ python android/build-apk.py
 
 补充说明：
 
-- 路径与环境变量：默认工具路径可通过环境变量 `RD_JDK_BIN`、`RD_BUILD_TOOLS`、`RD_ANDROID_JAR` 覆盖；由于 Windows 版 `aapt2` 不支持中文/非 ASCII 路径，中间编译在纯英文暂存目录（默认 `E:\rd-apk-build`，可用 `RD_STAGE_DIR` 覆盖）进行，最终 APK 输出到 `android/out/RemoteDesk-0.0.2.apk`（当前 `versionCode=2`、`versionName="0.0.2"`）。
+- 路径与环境变量：默认工具路径可通过环境变量 `RD_JDK_BIN`、`RD_BUILD_TOOLS`、`RD_ANDROID_JAR` 覆盖；由于 Windows 版 `aapt2` 不支持中文/非 ASCII 路径，中间编译在纯英文暂存目录（默认 `E:\rd-apk-build`，可用 `RD_STAGE_DIR` 覆盖）进行，最终 APK 输出到 `android/out/RemoteDesk-0.0.3.apk`（当前 `versionCode=3`、`versionName="0.0.3"`）。
+- 生成 APK 内嵌网页时，先运行 `python build-web-page.py` 生成 `dist/rd-web.html`，再复制为 `android/assets/index.html` 后执行 `build-apk.py`。
 - **签名密钥说明**：`android/keystore`（含 `.jks` 私钥）已被 `.gitignore` 排除，**仓库不包含私钥**。当本地不存在 `android/keystore/remotedesk.jks` 时，`build-apk.py` 会自动调用 JDK 自带的 `keytool` 生成一个 RSA 2048 自签名证书（默认别名与密码为脚本内的开发常量，正式分发请务必修改或替换为自己的签名密钥配置）。
 
 ## Release 下载与安装提示
 
 - **Windows 安装器（推荐）**：下载 Release 中的 `RemoteDesk-SETUP.exe` 运行即可自动下载并安装最新版（或从 SoftHub 商店页一键安装）。首次运行若出现蓝色「Windows 已保护你的电脑」（SmartScreen）提示，点击「查看详情」→「仍要运行」即可。
-- **Windows 便携版**：下载 Release 中的 `RemoteDesk.zip`（v0.0.2），完整解压后运行 `RemoteDesk.exe`。本版已内置原生代理 `rd_agent.exe`，无需安装 Python。
-- **Android APK**：下载 `RemoteDesk-0.0.2.apk`，支持 **Android 10（API 29）及以上**。APK 使用自签名证书签名，安装时系统/浏览器可能提示「未知来源应用」或「未经 Play 保护机制认证」，按系统提示允许本次安装即可（升级覆盖安装请保持签名密钥一致）。
+- **Windows 便携版**：下载 Release 中的 `RemoteDesk.zip`（v0.0.4），完整解压后运行 `RemoteDesk.exe`。本版已内置原生代理 `rd_agent.exe`（无需安装 Python）与 `Uninstall.exe`（卸载程序）。
+- **Android APK**：下载 `RemoteDesk-0.0.3.apk`，支持 **Android 10（API 29）及以上**。**更新时请直接覆盖安装（不要先卸载旧 APK）**，同一 keystore 签名可平滑覆盖并保留本机 `deviceId` 与永久配对列表；卸载重装会导致 WebView `localStorage` 清空、重新生成 `deviceId`，旧永久配对记录会失效需重新配对。
+- 卸载：打开软件安装目录（如 `D:\RemoteDesk`），双击 `Uninstall.exe` 并在确认弹窗点「是」即可完整卸载（不影响安装器 `RemoteDesk SETUP.exe`）；也可在 Windows「设置 → 应用」中找到 RemoteDesk 卸载。
+
+## 安卓端如何进入远程桌面
+
+1. **电脑端准备**：在电脑上安装并打开 RemoteDesk（推荐用最新 `RemoteDesk-SETUP.exe` 安装 v0.0.4+），保持窗口打开、不要退出或睡眠。
+2. **首次配对**：电脑端选「永久配对」并生成 4 位邀请码；手机 App 在「快速连接」输入框输入这 4 位码点「连接电脑」，配对成功后即自动建立 P2P 直连并切入画面。
+3. **后续一键直连**：配对记录会出现在手机 App「永久配对设备」列表，副标题为「永久配对 · 点击一键直连」。**点一下设备卡片主体区域，然后稍等即可，不要连续点**（右侧 `×` 是删除本机记录，别点错）。点击后顶部会出现蓝色「正在连接…」提示条，连接成功自动切入远程桌面画面；若 20 秒内未连通，会弹出超时原因提示。
 
 ## License
 

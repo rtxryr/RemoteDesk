@@ -50,6 +50,7 @@ class RemoteSession {
     const peerDeviceId = this.session.peerDeviceId || '';
     this.polite = deviceId < peerDeviceId;
     this.active = true;
+    this.startedAt = Date.now();
 
     this.setupPc();
 
@@ -203,6 +204,7 @@ class RemoteSession {
         const res = await this.cloud.getSignal({ pairId, longCode, deviceId, wait: 20 }, abort.signal);
         if (!this.active) break;
         for (const m of res.messages || []) {
+          if (m.ts && this.startedAt && Number(m.ts) < this.startedAt - 15000) continue;
           await this.handleSignal(m);
         }
       } catch (e) {
@@ -217,7 +219,16 @@ class RemoteSession {
     if (!this.pc || !this.active) return;
     const pc = this.pc;
     try {
-      if (m.type === 'offer' || m.type === 'answer') {
+      if (m.type === 'hello') {
+        // 对端上线问候：被控端尚未拿到 answer 时补发一次 offer，防止首包丢失后干等
+        if (this.role === 'host' && !this.makingOffer && pc.signalingState === 'stable' && pc.localDescription && !pc.remoteDescription) {
+          const now = Date.now();
+          if (!this.lastHelloOfferAt || now - this.lastHelloOfferAt > 3000) {
+            this.lastHelloOfferAt = now;
+            await this.post('offer', pc.localDescription).catch(() => {});
+          }
+        }
+      } else if (m.type === 'offer' || m.type === 'answer') {
         const desc = m.data;
         const readyForOffer = !this.makingOffer && (pc.signalingState === 'stable' || this.isSettingRemoteAnswerPending);
         const offerCollision = desc.type === 'offer' && !readyForOffer;

@@ -20,7 +20,9 @@ const CLOUD_SW = path.join(ROOT, 'cloud', 'software');
 const ZIP_PATH = path.join(CLOUD_SW, 'RemoteDesk.zip');
 const MANIFEST = path.join(CLOUD_SW, 'manifest.json');
 const APP_NAME = 'RemoteDesk';
-const VERSION = '0.0.2';
+const VERSION = '0.0.4';
+const UNINSTALL_EXE = path.join(ROOT, 'uninstall', 'Uninstall.exe');
+const UNINSTALL_CPP = path.join(ROOT, 'uninstall', 'uninstall.cpp');
 const RCEDIT_BIN = process.env.RCEDIT_BIN || 'E:\\workbuddy数据\\2026-10-28-22-44-26\\desktop-app\\node_modules\\electron-winstaller\\vendor\\rcedit.exe';
 
 function findElectronDist() {
@@ -111,6 +113,14 @@ function main() {
     fs.copyFileSync(path.join(ROOT, 'cloud', f), path.join(cloudDst, f));
   }
   copyDir(path.join(ROOT, 'cloud', 'public'), path.join(cloudDst, 'public'));
+
+  // 3.5) 卸载程序放到软件目录根下（与 RemoteDesk.exe 同级），缺失或源码更新时自动重编
+  const needBuildUninstall = !fs.existsSync(UNINSTALL_EXE) ||
+    (fs.existsSync(UNINSTALL_CPP) && fs.statSync(UNINSTALL_CPP).mtimeMs > fs.statSync(UNINSTALL_EXE).mtimeMs);
+  if (needBuildUninstall) {
+    execFileSync(process.execPath, [path.join(ROOT, 'uninstall', 'build-uninstall.js')], { stdio: 'inherit' });
+  }
+  fs.copyFileSync(UNINSTALL_EXE, path.join(STAGE, 'Uninstall.exe'));
 
   // 4) 打包为 ZIP：云端分发与桌面压缩包共用同一份完整文件
   fs.mkdirSync(CLOUD_SW, { recursive: true });
