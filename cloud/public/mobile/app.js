@@ -255,7 +255,7 @@ async function endSession(release = true) {
   $('tutorialOverlay').hidden = true;
   renderRecent();
   if (release && session?.pairId) {
-    try { await S.cloud.release({ pairId: session.pairId, longCode: session.longCode }); } catch (_) {}
+    try { await S.cloud.release({ pairId: session.pairId, longCode: session.longCode, deviceId: S.deviceId }); } catch (_) {}
   }
   toast('已结束远程控制');
 }
@@ -293,27 +293,54 @@ async function verifyAndConnect() {
 function renderRecent() {
   const list = saved.recent || [];
   $('recentBlock').hidden = !list.length;
+  if ($('mDevCount')) $('mDevCount').textContent = String(list.length);
+  if ($('mDevEmpty')) $('mDevEmpty').style.display = list.length ? 'none' : '';
   const box = $('recentList');
   box.innerHTML = '';
   list.forEach((p) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'm-dev-item';
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'recent-item';
-    btn.textContent = p.peerDeviceName || '已配对电脑';
+    const name = document.createElement('span');
+    name.className = 'm-dev-name';
+    name.textContent = p.peerDeviceName || '已配对电脑';
+    const sub = document.createElement('span');
+    sub.className = 'm-dev-sub';
+    sub.textContent = '永久配对 · 一键直连';
+    btn.appendChild(name);
+    btn.appendChild(sub);
     btn.onclick = async () => {
+      btn.disabled = true;
       try {
         const conf = await S.cloud.quick({
-          pairId: p.pairId, longCode: p.longCode,
+          pairId: p.pairId, longCode: p.longCode, peerDeviceId: p.peerDeviceId || '',
           deviceId: S.deviceId, deviceName: '手机',
         });
         await beginSession({
           ...conf, pairId: p.pairId, longCode: p.longCode,
-          peerDeviceId: p.peerDeviceId, peerDeviceName: p.peerDeviceName,
+          peerDeviceId: conf.peerDeviceId || p.peerDeviceId, peerDeviceName: conf.peerDeviceName || p.peerDeviceName,
           mode: 'permanent',
         });
       } catch (e) { toast(e.message, true); }
+      finally { btn.disabled = false; }
     };
-    box.appendChild(btn);
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'm-dev-del';
+    del.setAttribute('aria-label', '移除记录');
+    del.textContent = '×';
+    del.onclick = (ev) => {
+      ev.stopPropagation();
+      saved.recent = (saved.recent || []).filter((x) => x.pairId !== p.pairId);
+      localStorage.setItem(STORE_KEY, JSON.stringify(saved));
+      renderRecent();
+      toast('已移除本机配对记录（不影响对方电脑上的记录）');
+    };
+    wrap.appendChild(btn);
+    wrap.appendChild(del);
+    box.appendChild(wrap);
   });
 }
 

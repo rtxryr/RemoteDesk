@@ -36,8 +36,8 @@ STAGE_SRC = STAGE_ROOT / "src"   # 镜像工程目录（res / assets / src / And
 WORK_DIR = STAGE_ROOT / "work"   # 中间产物目录
 
 PACKAGE = "com.remotedesk.app"
-VERSION_CODE = "1"
-VERSION_NAME = "0.0.1"
+VERSION_CODE = "2"
+VERSION_NAME = "0.0.2"
 MIN_SDK = "29"
 TARGET_SDK = "34"
 
@@ -266,7 +266,7 @@ def main():
 
     badging = run([AAPT2, "dump", "badging", signed_stage_apk], "aapt2 dump badging")
     for token in [
-        "name='com.remotedesk.app'", "versionCode='1'", "versionName='0.0.1'",
+        "name='com.remotedesk.app'", "versionCode='2'", "versionName='0.0.2'",
         "minSdkVersion:'29'", "targetSdkVersion:'34'", "application-label:'RemoteDesk'",
     ]:
         if token not in badging:

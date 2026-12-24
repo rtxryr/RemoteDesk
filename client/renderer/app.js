@@ -354,7 +354,7 @@ async function startCapture(display) {
     const timer = setTimeout(() => { unsub(); reject(new Error('屏幕捕获启动超时')); }, 6000);
     const unsub = rd.onAgentEvent((m) => {
       if (m.type === 'capture_started') { clearTimeout(timer); unsub(); resolve(m); }
-      else if (m.type === 'error' && /capture|Pillow/i.test(m.message || '')) { clearTimeout(timer); unsub(); reject(new Error(m.message)); }
+      else if (m.type === 'error' && /capture|agent|pillow|捕获|屏幕/i.test(m.message || '')) { clearTimeout(timer); unsub(); reject(new Error(m.message)); }
     });
   });
   const preset = QUALITY_PRESETS[S.config.qualityMode || 'auto'] || QUALITY_PRESETS.auto;

@@ -313,7 +313,16 @@ public class MainActivity extends Activity {
         ws.setUseWideViewPort(true);
         ws.setLoadWithOverviewMode(true);
 
-        webView.setWebViewClient(new WebViewClient());
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(android.webkit.WebView view, android.webkit.WebResourceRequest request) {
+                return handleExternalUri(request.getUrl());
+            }
+            @Override
+            public boolean shouldOverrideUrlLoading(android.webkit.WebView view, String url) {
+                return handleExternalUri(Uri.parse(url));
+            }
+        });
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onShowCustomView(View view, CustomViewCallback callback) {
@@ -347,6 +356,23 @@ public class MainActivity extends Activity {
         rootLayout.addView(webView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(rootLayout);
+    }
+
+    // 拦截一切外部网页跳转：绝不让 APK 内部加载官网或其他网页变成“套壳浏览器”
+    private boolean handleExternalUri(Uri uri) {
+        if (uri == null) return true;
+        String u = uri.toString();
+        if (u.startsWith("file:///android_asset/")) return false;
+        try {
+            Intent it = new Intent(Intent.ACTION_VIEW, uri);
+            it.addCategory(Intent.CATEGORY_BROWSABLE);
+            startActivity(it);
+        } catch (Exception ignored) {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, uri));
+            } catch (Exception ignored2) { }
+        }
+        return true;
     }
 
     private void hideFullscreenVideo() {

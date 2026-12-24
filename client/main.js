@@ -147,19 +147,36 @@ function startAgent() {
     sendAgent({ type: 'ping' });
     return true;
   }
+  const exePath = path.join(__dirname, 'rd_agent.exe');
   const script = path.join(__dirname, 'win32_agent.py');
   const py = process.env.PYTHON_PATH || 'python';
+  const useNative = fs.existsSync(exePath);
   frameBuf = Buffer.alloc(0);
   try {
+    // 优先使用内置原生代理 rd_agent.exe（零 Python / 零 Pillow / 零 VC++ 依赖）；
     // stdio[3] 专用于二进制 JPEG 帧传输，避免与 JSON 控制通道混流
-    agent = spawn(py, [script], { stdio: ['pipe', 'pipe', 'pipe', 'pipe'], windowsHide: true });
+    agent = useNative
+      ? spawn(exePath, [], { stdio: ['pipe', 'pipe', 'pipe', 'pipe'], windowsHide: true })
+      : spawn(py, [script], { stdio: ['pipe', 'pipe', 'pipe', 'pipe'], windowsHide: true });
   } catch (e) {
     console.error('[agent] spawn failed', e.message);
+    if (win && !win.isDestroyed()) win.webContents.send('rd:agent:event', { type: 'error', message: 'agent: 启动捕获组件失败 ' + e.message });
+    agent = null;
     return false;
   }
-  agent.stdout.setEncoding('utf8');
-  agent.stdout.on('data', (chunk) => {
-    for (const line of chunk.split('\n')) {
+  const child = agent;
+  child.on('error', (e) => {
+    console.error('[agent] process error', e.message);
+    if (agent === child) agent = null;
+    if (win && !win.isDestroyed()) win.webContents.send('rd:agent:event', { type: 'error', message: 'agent: 捕获进程异常 ' + e.message });
+  });
+  child.stdout.setEncoding('utf8');
+  let lineBuf = '';
+  child.stdout.on('data', (chunk) => {
+    lineBuf += chunk;
+    const lines = lineBuf.split('\n');
+    lineBuf = lines.pop() || ''; // 保留未收完整的半行，避免长 JSON（窗口列表）跨块截断
+    for (const line of lines) {
       if (!line.trim()) continue;
       try {
         const msg = JSON.parse(line);
@@ -219,6 +236,7 @@ function createWindow() {
     frame: false,               // 完全自绘顶部栏，不使用系统标题栏
     titleBarStyle: 'hidden',
     backgroundColor: '#0e1320',
+    icon: path.join(__dirname, 'icon.png'),
     show: false,
     resizable: true,
     webPreferences: {

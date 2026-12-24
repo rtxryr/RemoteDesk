@@ -48,6 +48,9 @@ function main() {
   </application>
 </assembly>`;
   fs.writeFileSync(path.join(BUILD, 'app.manifest'), manifestXml, 'utf8');
+  // 嵌入专属安装器图标（替换默认 exe 图标）
+  fs.copyFileSync(path.join(DIR, 'icon.ico'), path.join(BUILD, 'app.ico'));
+  fs.writeFileSync(path.join(BUILD, 'app.rc'), '1 ICON "app.ico"\r\n1 24 "app.manifest"\r\n', 'ascii');
 
   const bat = path.join(BUILD, '_compile.bat');
   const lines = [
@@ -56,7 +59,8 @@ function main() {
     'set "PATH=C:\\Program Files (x86)\\Windows Kits\\10\\bin\\10.0.26100.0\\x64;%PATH%"',
     'set "LIB=C:\\Program Files (x86)\\Windows Kits\\10\\Lib\\10.0.26100.0\\um\\x64;C:\\Program Files (x86)\\Windows Kits\\10\\Lib\\10.0.26100.0\\ucrt\\x64;%LIB%"',
     'set "INCLUDE=C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\um;C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\shared;C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\ucrt;C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\winrt;%INCLUDE%"',
-    'cl /nologo /O2 /EHsc /std:c++17 /DUNICODE /D_UNICODE /utf-8 /W3 /D_CRT_SECURE_NO_WARNINGS /I"_sdk\\extract\\build\\native\\include" /I"_sdk\\miniz" /Foout\\ setup.cpp _sdk\\miniz\\miniz.c _sdk\\miniz\\miniz_tdef.c _sdk\\miniz\\miniz_tinfl.c _sdk\\miniz\\miniz_zip.c /link /MANIFEST:EMBED /MANIFESTINPUT:app.manifest /LIBPATH:"_sdk\\extract\\build\\native\\x64" /MACHINE:X64 /SUBSYSTEM:WINDOWS /OUT:out\\RemoteDeskSETUP.exe WebView2LoaderStatic.lib ole32.lib shell32.lib shlwapi.lib winhttp.lib runtimeobject.lib comctl32.lib advapi32.lib dwmapi.lib',
+    'rc /nologo /fo app.res app.rc',
+    'cl /nologo /O2 /EHsc /std:c++17 /DUNICODE /D_UNICODE /utf-8 /W3 /D_CRT_SECURE_NO_WARNINGS /I"_sdk\\extract\\build\\native\\include" /I"_sdk\\miniz" /Foout\\ setup.cpp _sdk\\miniz\\miniz.c _sdk\\miniz\\miniz_tdef.c _sdk\\miniz\\miniz_tinfl.c _sdk\\miniz\\miniz_zip.c app.res /link /LIBPATH:"_sdk\\extract\\build\\native\\x64" /MACHINE:X64 /SUBSYSTEM:WINDOWS /OUT:out\\RemoteDeskSETUP.exe WebView2LoaderStatic.lib ole32.lib shell32.lib shlwapi.lib winhttp.lib runtimeobject.lib comctl32.lib advapi32.lib dwmapi.lib',
   ];
   fs.writeFileSync(bat, lines.join('\r\n') + '\r\n', 'ascii');
   console.log('Compiling installer in', BUILD);

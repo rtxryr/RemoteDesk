@@ -66,28 +66,55 @@ assert m, 'mobile app root not found'
 mobile_app_inner = m.group(0)
 mobile_app_inner = re.sub(r'\s*<script[\s\S]*$', '', mobile_app_inner).strip()
 
-# 在手机配对卡底部加一行入口（不影响原有点击与触控手势）
-inject_links = (
-    '<div class="m-pair-links">'
-    '<a href="/remotedesk" id="mBackHome">返回官网</a>'
-    '<span class="m-sep">·</span>'
-    '<button type="button" id="mSwitchDesktop">切换电脑版界面</button>'
+# 全新独立 App 主界面（不是官网网页壳，不含“返回官网 / 切换电脑版”等网页链接）
+import base64
+ICON_B64 = base64.b64encode((ROOT / 'client' / 'icon.png').read_bytes()).decode()
+
+APP_HOME_HTML = (
+    '<section class="m-app-home" id="pairScreen">'
+    '<div class="m-home-scroll">'
+      '<header class="m-appbar">'
+        f'<img class="m-app-icon" src="data:image/png;base64,{ICON_B64}" alt="RemoteDesk">'
+        '<div class="m-app-titles"><div class="m-app-name">RemoteDesk</div><div class="m-app-tag">远程桌面控制</div></div>'
+        '<span class="m-ver-pill" id="mCurrentVer">v0.0.2</span>'
+      '</header>'
+
+      '<div class="m-card m-connect-card">'
+        '<div class="m-card-eyebrow"><span class="m-dot-live"></span>快速连接</div>'
+        '<div class="m-card-title">控制另一台电脑</div>'
+        '<p class="m-card-sub">输入电脑端显示的 4 位邀请码即可直连</p>'
+        '<input class="code-input m-code-input" id="codeInput" maxlength="4" placeholder="0000" autocomplete="off" autocapitalize="characters" spellcheck="false">'
+        '<button class="primary-btn m-connect-btn" id="btnConnect" type="button">连接电脑</button>'
+        '<div class="pair-hint m-sec-tip" id="pairHint">WebRTC 点对点直连 · 画面与键鼠不经服务器中转</div>'
+      '</div>'
+
+      '<div class="m-card m-dev-card">'
+        '<div class="m-card-head"><span class="m-card-h">永久配对设备</span><span class="m-count-badge" id="mDevCount">0</span></div>'
+        '<div class="m-dev-empty" id="mDevEmpty">还没有永久配对记录<br><small>连接时选择「永久匹配」，断开后会自动保存在这里，下次一键直连</small></div>'
+        '<div class="recent-block m-recent-block" id="recentBlock" hidden><div class="recent-list" id="recentList"></div></div>'
+      '</div>'
+
+      '<div class="m-card m-plat-card">'
+        '<div class="m-card-head"><span class="m-card-h">版本与更新</span><button type="button" class="m-ghost-btn" id="mCheckUpdate">检查更新</button></div>'
+        '<div class="m-info-rows">'
+          '<div class="m-info-row"><span>当前 App 版本</span><b id="mCurAppVer">v0.0.2</b></div>'
+          '<div class="m-info-row"><span>安卓最新版 · SoftHub</span><b id="mApkLatestVer">读取中…</b><small id="mApkLatestSize"></small></div>'
+          '<div class="m-info-row"><span>Windows 版 · SoftHub</span><b id="mWinLatestVer">读取中…</b><small id="mWinLatestSize"></small></div>'
+        '</div>'
+        '<div class="m-upd-status" id="mUpdStatus">数据来自 SoftHub 平台 API，启动后自动同步</div>'
+      '</div>'
+      '<div class="m-home-foot">RemoteDesk · MITNC-1.0</div>'
     '</div>'
+    '</section>'
 )
-mobile_app_inner = mobile_app_inner.replace('<div class="pair-hint" id="pairHint">', inject_links + '<div class="pair-hint" id="pairHint">', 1)
-# 上面插到 pairHint 前会夹在按钮和 hint 之间，改为插到 recentBlock 后 / pair-card 末尾更合理：
-mobile_app_inner = mobile_app_inner.replace(inject_links, '')
-mobile_app_inner = mobile_app_inner.replace(
-    '<div class="recent-list" id="recentList"></div>\n      </div>',
-    '<div class="recent-list" id="recentList"></div>\n      </div>\n      ' + inject_links,
-    1,
+mobile_app_inner, n_sub = re.subn(
+    r'<section class="pair-screen" id="pairScreen">[\s\S]*?</section>',
+    APP_HOME_HTML,
+    mobile_app_inner,
+    count=1,
 )
-upd_html = (
-    '<div class="m-update-box" id="apkUpdateBox" hidden>'
-    '<button type="button" class="m-upd-btn" id="mCheckUpdate">检查更新</button>'
-    '<span class="m-upd-ver" id="mCurrentVer">当前 v0.0.1</span>'
-    '</div>'
-)
+assert n_sub == 1 and 'id="codeInput"' in mobile_app_inner
+
 upd_modal = (
     '<div class="m-upd-mask" id="apkUpdateModal" hidden>'
     '<div class="m-upd-card">'
@@ -97,19 +124,8 @@ upd_modal = (
     '<button type="button" class="m-upd-now" id="apkUpdNow">立即更新</button></div>'
     '</div></div>'
 )
-mobile_app_inner = mobile_app_inner.replace(inject_links, inject_links + upd_html, 1)
-# 更新弹窗放在 #app 根容器末尾（避免 pair-card 内部 stacking 影响）
 if mobile_app_inner.endswith('</div>'):
     mobile_app_inner = mobile_app_inner[:-len('</div>')] + upd_modal + '</div>'
-
-# 兼容 recent-block 的换行格式不一致情况
-if 'id="mSwitchDesktop"' not in mobile_app_inner:
-    mobile_app_inner = mobile_app_inner.replace(
-        '</div>\n    </div>\n  </section>',
-        '</div>\n      ' + inject_links + '\n    </div>\n  </section>',
-        1,
-    )
-assert 'id="mSwitchDesktop"' in mobile_app_inner
 
 mobile_js = (MOBILE / 'app.js').read_text(encoding='utf-8')
 mobile_js = mobile_js.replace("'手机'", 'CLIENT_NAME')
@@ -641,6 +657,57 @@ DESKTOP_JS = r'''
 '''
 
 
+APP_HOME_CSS = r'''
+#mobileRoot,#mobileRoot{background:#0d1524}
+#mobileRoot .m-app-home{position:absolute;inset:0;background:radial-gradient(circle at 18% 0%,rgba(77,130,255,.2),transparent 42%),#0d1524;color:#edf2ff;display:flex;flex-direction:column}
+#mobileRoot .m-app-home[hidden]{display:none!important}
+#mobileRoot .m-home-scroll{flex:1;overflow-y:auto;padding:calc(18px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px;-webkit-overflow-scrolling:touch}
+#mobileRoot .m-appbar{display:flex;align-items:center;gap:12px;padding:2px 2px 4px}
+#mobileRoot .m-app-icon{width:44px;height:44px;border-radius:13px;corner-shape:squircle;box-shadow:0 8px 22px rgba(0,0,0,.35)}
+#mobileRoot .m-app-titles{flex:1;min-width:0}
+#mobileRoot .m-app-name{font-size:20px;font-weight:700;letter-spacing:.2px;color:#f5f8ff}
+#mobileRoot .m-app-tag{font-size:11.5px;color:#8fa0bf;margin-top:2px}
+#mobileRoot .m-ver-pill{font-size:11px;color:#9cc0ff;background:rgba(77,130,255,.16);border:1px solid rgba(77,130,255,.32);padding:4px 10px;border-radius:999px;corner-shape:round}
+#mobileRoot .m-card{background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.09);border-radius:20px;corner-shape:squircle;padding:18px 16px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+#mobileRoot .m-connect-card{background:linear-gradient(145deg,rgba(77,130,255,.16),rgba(255,255,255,.04));border-color:rgba(77,130,255,.24)}
+#mobileRoot .m-card-eyebrow{display:flex;align-items:center;gap:7px;font-size:11.5px;color:#8fb5ff;font-weight:600;letter-spacing:.4px}
+#mobileRoot .m-dot-live{width:6px;height:6px;border-radius:50%;background:#16c98d}
+#mobileRoot .m-card-title{font-size:19px;font-weight:700;margin-top:8px;color:#f5f8ff}
+#mobileRoot .m-card-sub{font-size:12.5px;color:#9aa8c4;margin:5px 0 14px;line-height:1.5}
+#mobileRoot .m-code-input{width:100%;height:60px;border-radius:15px;corner-shape:squircle;background:rgba(7,12,22,.65);border:1.5px solid rgba(255,255,255,.13);color:#ffffff;font-size:28px;font-weight:700;text-align:center;letter-spacing:14px;padding-left:14px;outline:none;margin:0 0 12px;text-transform:uppercase}
+#mobileRoot .m-code-input:focus{border-color:#4d82ff;box-shadow:0 0 0 3px rgba(77,130,255,.18)}
+#mobileRoot .m-connect-btn{width:100%;height:50px;border-radius:15px;corner-shape:squircle;background:linear-gradient(180deg,#5b8cff,#3b6be0);color:#fff;font-size:16px;font-weight:600;letter-spacing:1px;box-shadow:0 10px 24px -10px rgba(77,130,255,.85)}
+#mobileRoot .m-connect-btn:disabled{opacity:.6}
+#mobileRoot .m-sec-tip{margin-top:12px;text-align:center;font-size:11px;color:#7f90b0}
+#mobileRoot .m-card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+#mobileRoot .m-card-h{font-size:14.5px;font-weight:700;color:#eef3ff}
+#mobileRoot .m-count-badge{font-size:11px;min-width:22px;text-align:center;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.08);color:#b9c8e8}
+#mobileRoot .m-dev-empty{font-size:12.5px;color:#8fa0bf;line-height:1.7;text-align:center;padding:14px 6px;background:rgba(255,255,255,.025);border-radius:13px}
+#mobileRoot .m-dev-empty small{font-size:11px;color:#697998}
+#mobileRoot .m-recent-block{margin:0}
+#mobileRoot .recent-list{display:flex;flex-direction:column;gap:9px}
+#mobileRoot .m-dev-item{display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.08);border-radius:14px;corner-shape:squircle;padding:4px 6px 4px 0}
+#mobileRoot .m-dev-item .recent-item{flex:1;min-width:0;text-align:left;padding:9px 10px 9px 12px;background:transparent;border:0;display:flex;flex-direction:column;gap:3px;align-items:flex-start}
+#mobileRoot .m-dev-name{font-size:14px;font-weight:600;color:#f0f5ff;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mobileRoot .m-dev-sub{font-size:11px;color:#6fc9ff}
+#mobileRoot .m-dev-del{width:32px;height:32px;border-radius:10px;color:#8fa0bf;font-size:18px;background:rgba(255,255,255,.04);flex:none}
+#mobileRoot .m-ghost-btn{font-size:12px;color:#9cc0ff;padding:5px 11px;border-radius:10px;background:rgba(77,130,255,.13);border:1px solid rgba(77,130,255,.24)}
+#mobileRoot .m-info-rows{display:flex;flex-direction:column;gap:9px}
+#mobileRoot .m-info-row{display:flex;align-items:center;font-size:12px;color:#9aa8c4}
+#mobileRoot .m-info-row span{flex:1}
+#mobileRoot .m-info-row b{font-size:12.5px;color:#eef3ff;font-weight:600;margin-right:6px}
+#mobileRoot .m-info-row small{font-size:11px;color:#6f809f;min-width:52px;text-align:right}
+#mobileRoot .m-upd-status{margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,.07);font-size:11px;color:#7f90b0}
+#mobileRoot .m-home-foot{text-align:center;font-size:10.5px;color:#5b6a88;margin-top:2px}
+#mobileRoot .m-upd-mask{position:fixed;inset:0;background:rgba(4,8,16,.68);backdrop-filter:blur(6px);z-index:90;display:flex;align-items:center;justify-content:center;padding:24px}
+#mobileRoot .m-upd-card{width:100%;max-width:330px;background:#172136;border:1px solid rgba(255,255,255,.12);border-radius:22px;corner-shape:squircle;padding:22px 20px;box-shadow:0 24px 60px rgba(0,0,0,.5)}
+#mobileRoot .m-upd-card h3{margin:0 0 10px;font-size:17px;color:#f5f8ff}
+#mobileRoot .m-upd-card p{margin:0;font-size:13px;color:#b6c3dd;line-height:1.6}
+#mobileRoot .m-upd-acts{display:flex;gap:10px;margin-top:20px}
+#mobileRoot .m-upd-later{flex:1;height:42px;border-radius:12px;background:rgba(255,255,255,.07);color:#c7d2e8;font-size:13.5px}
+#mobileRoot .m-upd-now{flex:1;height:42px;border-radius:12px;background:#4d82ff;color:#fff;font-size:13.5px;font-weight:600}
+'''
+
 def main():
     page = f'''<!DOCTYPE html>
 <html lang="zh-CN">
@@ -658,6 +725,7 @@ button{{border:0;background:none;cursor:pointer}}
 [hidden]{{display:none!important}}
 {mobile_css}
 {extra_mobile_css}
+{APP_HOME_CSS}
 {DESKTOP_CSS}
 </style>
 </head>
@@ -768,12 +836,17 @@ if (window.__rdMode === 'mobile') {{
     return false;
   }};
 
-  // 安卓 APK 内更新检查：通过商店 API /api/rd/android/latest 检测版本并下载安装
-  if (window.__rdIsApk && window.Android) {{
-    let curVer = '0.0.1';
-    try {{ if (typeof window.Android.getAppVersion === 'function') curVer = window.Android.getAppVersion() || '0.0.1'; }} catch (_) {{}}
-    document.getElementById('mCurrentVer').textContent = '当前 v' + curVer;
-    document.getElementById('apkUpdateBox').hidden = false;
+  // 独立 App 版本与更新：从 SoftHub 平台 API 拉取安卓与 Windows 最新版本展示在主界面
+  {{
+    const IS_APK_APP = window.__rdIsApk && !!window.Android;
+    let curVer = '0.0.2';
+    if (IS_APK_APP) {{
+      try {{ if (typeof window.Android.getAppVersion === 'function') curVer = window.Android.getAppVersion() || '0.0.2'; }} catch (_) {{}}
+    }}
+    const curAppEl = document.getElementById('mCurAppVer');
+    if (curAppEl) curAppEl.textContent = IS_APK_APP ? ('v' + curVer) : '网页实时版';
+    const topPill = document.getElementById('mCurrentVer');
+    if (topPill) topPill.textContent = IS_APK_APP ? ('v' + curVer) : '网页版';
     let latestUrl = '';
     let checking = false;
 
@@ -786,52 +859,76 @@ if (window.__rdMode === 'mobile') {{
       }}
       return 0;
     }};
+    const fmtSize = (bytes) => {{
+      const n = Number(bytes || 0);
+      if (!n) return '';
+      return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+    }};
 
-    async function checkApkUpdate(manual){{
+    async function refreshPlatformInfo(manual){{
       if (checking) return;
       checking = true;
-      if (manual) toast('正在检查更新…');
+      const st = document.getElementById('mUpdStatus');
+      if (st) st.textContent = '正在从 SoftHub 拉取最新版本…';
+      if (manual) toast('正在从平台 API 检查更新…');
       try {{
-        const u = new URL(S.cloud.url('/api/android/latest'));
-        u.searchParams.set('sharecode', window.__RD_QUERY_SC);
-        const res = await fetch(u.toString(), {{ credentials: 'omit', cache: 'no-store' }});
-        const j = await res.json();
-        if (!res.ok || !j.ok) throw new Error(j.error || '暂无更新信息');
-        if (cmpVer(j.version, curVer) > 0) {{
-          const dl = new URL(j.downloadUrl || '/api/rd/android/download', S.cloud.origin);
-          if (!dl.searchParams.get('sharecode')) dl.searchParams.set('sharecode', window.__RD_QUERY_SC);
-          latestUrl = dl.toString();
-          const mb = (Number(j.size || 0) / 1048576).toFixed(2);
-          document.getElementById('apkUpdTitle').textContent = '发现新版本 v' + j.version;
-          document.getElementById('apkUpdDesc').textContent = '当前版本 v' + curVer + ' · 更新包约 ' + mb + ' MB。点击「立即更新」后台下载安装包，下载完成后按系统提示安装即可。';
-          document.getElementById('apkUpdateModal').hidden = false;
-        }} else if (manual) {{
-          toast('当前已是最新版本 (v' + curVer + ')');
+        const apkUrl = new URL(S.cloud.url('/api/android/latest'));
+        const winUrl = new URL(S.cloud.url('/api/software/latest'));
+        const [ra, rw] = await Promise.all([
+          fetch(apkUrl.toString(), {{ credentials: 'omit', cache: 'no-store' }}),
+          fetch(winUrl.toString(), {{ credentials: 'omit', cache: 'no-store' }})
+        ]);
+        const ja = await ra.json().catch(() => ({{}}));
+        const jw = await rw.json().catch(() => ({{}}));
+        if (ra.ok && ja.ok) {{
+          document.getElementById('mApkLatestVer').textContent = 'v' + (ja.version || '0.0.2');
+          document.getElementById('mApkLatestSize').textContent = fmtSize(ja.size);
+          if (IS_APK_APP && cmpVer(ja.version, curVer) > 0) {{
+            const dl = new URL(ja.downloadUrl || '/api/rd/android/download', S.cloud.origin);
+            if (!dl.searchParams.get('sharecode')) dl.searchParams.set('sharecode', window.__RD_QUERY_SC);
+            latestUrl = dl.toString();
+            if (st) st.textContent = '发现新版本 v' + ja.version + '，建议立即更新';
+            if (manual || !window.__rdAutoUpdShown) {{
+              window.__rdAutoUpdShown = true;
+              document.getElementById('apkUpdTitle').textContent = '发现新版本 v' + ja.version;
+              document.getElementById('apkUpdDesc').textContent = '当前版本 v' + curVer + ' · 安装包约 ' + fmtSize(ja.size) + '。点击「立即更新」将自动下载安装包并按系统提示覆盖安装。';
+              document.getElementById('apkUpdateModal').hidden = false;
+            }}
+          }} else {{
+            if (st) st.textContent = '已同步平台最新版本信息' + (IS_APK_APP ? ' · 当前已是最新' : '');
+            if (manual) toast(IS_APK_APP ? ('当前已是最新版本 (v' + curVer + ')') : '平台安卓最新版 v' + (ja.version || curVer));
+          }}
+        }} else {{
+          document.getElementById('mApkLatestVer').textContent = '暂未上架';
+        }}
+        if (rw.ok && jw.ok) {{
+          document.getElementById('mWinLatestVer').textContent = 'v' + (jw.version || '0.0.2');
+          document.getElementById('mWinLatestSize').textContent = fmtSize(jw.size);
+        }} else {{
+          document.getElementById('mWinLatestVer').textContent = '暂未获取';
         }}
       }} catch (e) {{
+        if (st) st.textContent = '获取版本信息失败，请检查网络后重试';
         if (manual) toast('检查更新失败：' + (e.message || '请检查网络'), true);
       }} finally {{
         checking = false;
       }}
     }}
 
-    document.getElementById('mCheckUpdate').onclick = () => checkApkUpdate(true);
+    const mcBtn = document.getElementById('mCheckUpdate');
+    if (mcBtn) mcBtn.onclick = () => refreshPlatformInfo(true);
     document.getElementById('apkUpdLater').onclick = () => {{ document.getElementById('apkUpdateModal').hidden = true; }};
     document.getElementById('apkUpdNow').onclick = () => {{
       document.getElementById('apkUpdateModal').hidden = true;
-      if (latestUrl && typeof window.Android.downloadAndInstallApk === 'function') {{
+      if (IS_APK_APP && latestUrl && typeof window.Android.downloadAndInstallApk === 'function') {{
         window.Android.downloadAndInstallApk(latestUrl);
         toast('已开始下载更新包，可在通知栏查看进度');
       }} else {{
-        toast('当前系统不支持自动下载，请前往官网下载最新版', true);
+        window.open(S.cloud.url('/api/android/download'), '_blank');
       }}
     }};
-    setTimeout(() => checkApkUpdate(false), 1500);
+    setTimeout(() => refreshPlatformInfo(false), 800);
   }}
-  const ms = document.getElementById('mSwitchDesktop');
-  if (ms) ms.onclick = () => window.__rdSwitchMode('desktop');
-  const mh = document.getElementById('mBackHome');
-  if (mh) mh.href = location.protocol === 'file:' ? 'https://softhub-rj.app.workbuddy.host/remotedesk?sharecode=' + encodeURIComponent(window.__RD_QUERY_SC) : '/remotedesk?sharecode=' + encodeURIComponent(window.__RD_QUERY_SC);
 }}
 </script>
 <script>

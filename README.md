@@ -6,9 +6,11 @@ RemoteDesk 是一款轻量级远程电脑控制软件，通过 **4 位邀请码�
 
 - **4 位邀请码配对**：云端配对与信令服务（`cloud/server.js`）负责分配邀请码和转发 WebRTC 信令，连接建立后走 P2P 直连。
 - **WebRTC P2P 直连**：低延迟画面传输与键鼠事件回传。
-- **Windows 客户端双形态**：支持免安装便携压缩包（解压即用）与 WebView2 自绘安装器（`RemoteDesk SETUP.exe`）。
+- **Windows 客户端双形态**：支持免安装便携压缩包（解压即用）与 WebView2 自绘安装器（`RemoteDesk SETUP.exe`），均嵌入专属 RemoteDesk 图标。
+- **内置原生采集代理（免 Python）**：`client/rd_agent.exe`（C++ / Win32 GDI + WIC JPEG，`/MT` 静态链接 CRT，仅依赖系统 DLL）直接随客户端分发，无需目标机器安装 Python 或 Pillow；找不到该 exe 时才回退 `win32_agent.py`。
 - **五档画质调节**：内置多档画质/码率档位与自适应调节（`client/renderer/quality.js`）。
-- **手机网页与 APK 远控**：手机浏览器可直接打开网页版进行触屏远控；亦提供内嵌 WebView 的 Android APK（含手势与操作面板）。
+- **独立 Android App 界面与平台 API**：APK 内嵌独立重做的原生风 App 首页（非官网网页），通过 SoftHub `/api/rd/android/latest` 与 `/api/rd/software/latest` 拉取版本与包大小并检查更新；外部链接一律交给系统浏览器打开，不在 App 内变成官网。
+- **永久配对一键直连**：服务端兼容按 `pairId` 或 `peerDeviceId` 匹配永久配对记录，并将配对关系持久化到云端 KV，重部署或重启不丢。
 - **网页版自适应手机/电脑界面**：统一单文件网页客户端根据设备类型自动切换手机触屏界面或电脑桌面键鼠远控界面。
 
 ## 目录结构
@@ -20,7 +22,10 @@ RemoteDesk/
 │   ├── preload.js              # 预加载桥接脚本
 │   ├── downloader.js           # 下载/更新辅助逻辑
 │   ├── run.js                  # 启动入口脚本
-│   ├── win32_agent.py          # Windows 原生操作辅助脚本
+│   ├── rd_agent.cpp            # 内置原生屏幕采集与键鼠注入代理（C++ Win32 GDI + WIC）
+│   ├── rd_agent.exe            # 预编译的原生代理二进制（打包进分发包，免 Python）
+│   ├── icon.ico / icon.png     # 客户端专属图标（同时注入 exe 与窗口图标）
+│   ├── win32_agent.py          # 回退用的 Python 辅助脚本（有 rd_agent.exe 时不使用）
 │   ├── package.json            # 客户端依赖与脚本配置
 │   └── renderer/               # 渲染层界面、WebRTC 与画质控制逻辑
 ├── cloud/                      # 云端配对与 WebRTC 信令服务
@@ -81,7 +86,13 @@ npm run selftest   # 等价于 node run.js --selftest
 node build/package.js
 ```
 
-- 环境变量：`ELECTRON_DIST` 指向 Electron 发行目录（需包含 `electron.exe`），`SEVENZIP_BIN` 指向 7-Zip 可执行文件。
+- 环境变量：`ELECTRON_DIST` 指向 Electron 发行目录（需包含 `electron.exe`），`SEVENZIP_BIN` 指向 7-Zip 可执行文件；`RCEDIT_BIN` 可覆盖 rcedit 路径（默认尝试相邻 X Craft Launcher 项目的 `electron-winstaller/vendor/rcedit.exe`，找不到时跳过 exe 图标注入）。rcedit 不支持中文路径，脚本会自动复制到系统临时英文目录执行后拷回。
+- 原生代理重编译（仓库已附 `client/rd_agent.exe`，一般无需重编）：
+
+  ```bat
+  cl /nologo /O2 /MT /EHsc /utf-8 client\rd_agent.cpp /link user32.lib gdi32.lib ole32.lib shlwapi.lib windowscodecs.lib uuid.lib
+  ```
+
 - 产物：
   - `build/out/RemoteDesk/`：可直接运行的文件树（主程序 `RemoteDesk.exe`）。
   - `cloud/software/RemoteDesk.zip` 与 `cloud/software/manifest.json`：供云端断点续传分发的压缩包与 SHA-256 清单。
@@ -124,13 +135,14 @@ python android/build-apk.py
 
 补充说明：
 
-- 路径与环境变量：默认工具路径可通过环境变量 `RD_JDK_BIN`、`RD_BUILD_TOOLS`、`RD_ANDROID_JAR` 覆盖；由于 Windows 版 `aapt2` 不支持中文/非 ASCII 路径，中间编译在纯英文暂存目录（默认 `E:\rd-apk-build`，可用 `RD_STAGE_DIR` 覆盖）进行，最终 APK 输出到 `android/out/RemoteDesk-0.0.1.apk`。
+- 路径与环境变量：默认工具路径可通过环境变量 `RD_JDK_BIN`、`RD_BUILD_TOOLS`、`RD_ANDROID_JAR` 覆盖；由于 Windows 版 `aapt2` 不支持中文/非 ASCII 路径，中间编译在纯英文暂存目录（默认 `E:\rd-apk-build`，可用 `RD_STAGE_DIR` 覆盖）进行，最终 APK 输出到 `android/out/RemoteDesk-0.0.2.apk`（当前 `versionCode=2`、`versionName="0.0.2"`）。
 - **签名密钥说明**：`android/keystore`（含 `.jks` 私钥）已被 `.gitignore` 排除，**仓库不包含私钥**。当本地不存在 `android/keystore/remotedesk.jks` 时，`build-apk.py` 会自动调用 JDK 自带的 `keytool` 生成一个 RSA 2048 自签名证书（默认别名与密码为脚本内的开发常量，正式分发请务必修改或替换为自己的签名密钥配置）。
 
 ## Release 下载与安装提示
 
-- **Windows 便携版**：下载 Release 中的 `RemoteDesk.zip`（v0.0.1），解压后运行 `RemoteDesk.exe`。首次运行若出现蓝色「Windows 已保护你的电脑」（SmartScreen）提示，点击「查看详情」→「仍要运行」即可。
-- **Android APK**：下载 `RemoteDesk-0.0.1.apk`，支持 **Android 10（API 29）及以上**。APK 使用自签名证书签名，安装时系统/浏览器可能提示「未知来源应用」或「未经 Play 保护机制认证」，按系统提示允许本次安装即可（升级覆盖安装请保持签名密钥一致）。
+- **Windows 安装器（推荐）**：下载 Release 中的 `RemoteDesk-SETUP.exe` 运行即可自动下载并安装最新版（或从 SoftHub 商店页一键安装）。首次运行若出现蓝色「Windows 已保护你的电脑」（SmartScreen）提示，点击「查看详情」→「仍要运行」即可。
+- **Windows 便携版**：下载 Release 中的 `RemoteDesk.zip`（v0.0.2），完整解压后运行 `RemoteDesk.exe`。本版已内置原生代理 `rd_agent.exe`，无需安装 Python。
+- **Android APK**：下载 `RemoteDesk-0.0.2.apk`，支持 **Android 10（API 29）及以上**。APK 使用自签名证书签名，安装时系统/浏览器可能提示「未知来源应用」或「未经 Play 保护机制认证」，按系统提示允许本次安装即可（升级覆盖安装请保持签名密钥一致）。
 
 ## License
 

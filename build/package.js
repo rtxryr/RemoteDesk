@@ -20,7 +20,8 @@ const CLOUD_SW = path.join(ROOT, 'cloud', 'software');
 const ZIP_PATH = path.join(CLOUD_SW, 'RemoteDesk.zip');
 const MANIFEST = path.join(CLOUD_SW, 'manifest.json');
 const APP_NAME = 'RemoteDesk';
-const VERSION = '0.0.1';
+const VERSION = '0.0.2';
+const RCEDIT_BIN = process.env.RCEDIT_BIN || 'E:\\workbuddy数据\\2026-10-28-22-44-26\\desktop-app\\node_modules\\electron-winstaller\\vendor\\rcedit.exe';
 
 function findElectronDist() {
   if (process.env.ELECTRON_DIST && fs.existsSync(process.env.ELECTRON_DIST)) return process.env.ELECTRON_DIST;
@@ -67,6 +68,26 @@ function main() {
   copyDir(dist, STAGE, (name) => name !== 'default_app.asar' && name !== 'LICENSES.chromium.html');
   fs.copyFileSync(path.join(dist, 'electron.exe'), path.join(STAGE, APP_NAME + '.exe'));
   try { fs.unlinkSync(path.join(STAGE, 'electron.exe')); } catch (_) {}
+  // 嵌入专属 RemoteDesk 图标与产品信息（替换 Electron 默认图标）；rcedit 需纯英文路径
+  if (fs.existsSync(RCEDIT_BIN)) {
+    const tmpDir = path.join(os.tmpdir(), 'rd-rcedit-stage');
+    fs.mkdirSync(tmpDir, { recursive: true });
+    const tmpExe = path.join(tmpDir, APP_NAME + '.exe');
+    const tmpIco = path.join(tmpDir, 'app.ico');
+    fs.copyFileSync(path.join(STAGE, APP_NAME + '.exe'), tmpExe);
+    fs.copyFileSync(path.join(ROOT, 'client', 'icon.ico'), tmpIco);
+    execFileSync(RCEDIT_BIN, [
+      tmpExe,
+      '--set-icon', tmpIco,
+      '--set-version-string', 'ProductName', APP_NAME,
+      '--set-version-string', 'FileDescription', APP_NAME + ' 远程控制',
+      '--set-version-string', 'LegalCopyright', 'MITNC-1.0',
+    ], { stdio: 'inherit' });
+    fs.copyFileSync(tmpExe, path.join(STAGE, APP_NAME + '.exe'));
+    console.log('Embedded custom icon via rcedit (ascii stage)');
+  } else {
+    console.warn('rcedit not found, skipped exe icon patch');
+  }
 
   // 2) 应用资源放进标准 resources/app
   const appDir = path.join(STAGE, 'resources', 'app');
@@ -78,7 +99,7 @@ function main() {
     version: VERSION,
     private: true,
   }, null, 2), 'utf8');
-  for (const f of ['main.js', 'preload.js', 'downloader.js', 'win32_agent.py']) {
+  for (const f of ['main.js', 'preload.js', 'downloader.js', 'win32_agent.py', 'rd_agent.exe', 'icon.png', 'icon.ico']) {
     fs.copyFileSync(path.join(ROOT, 'client', f), path.join(appDir, f));
   }
   copyDir(path.join(ROOT, 'client', 'renderer'), path.join(appDir, 'renderer'));
