@@ -592,7 +592,8 @@ static bool CreateShortcut(const std::wstring& lnkPath, const std::wstring& targ
 static void ApplyFinishOptions(bool desktop, bool taskbar, bool run) {
     std::wstring exe = g_installDir + L"\\" + APP_NAME + L".exe";
     std::wstring desktopLnk = KnownFolder(FOLDERID_Desktop) + L"\\" + APP_NAME + L".lnk";
-    if (desktop) CreateShortcut(desktopLnk, exe, g_installDir, L"RemoteDesk 远程控制");
+    RunLog("ApplyFinishOptions start desktop=%d taskbar=%d run=%d", (int)desktop, (int)taskbar, (int)run);
+    if (desktop) { bool s = CreateShortcut(desktopLnk, exe, g_installDir, L"RemoteDesk 远程控制"); RunLog("CreateShortcut ok=%d", (int)s); }
     if (taskbar) {
         SHELLEXECUTEINFOW sei{};
         sei.cbSize = sizeof(sei);
@@ -607,10 +608,13 @@ static void ApplyFinishOptions(bool desktop, bool taskbar, bool run) {
         }
     }
     if (run && GetFileAttributesW(exe.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        RunLog("launching RemoteDesk.exe...");
         STARTUPINFOW si{}; PROCESS_INFORMATION pi{};
         si.cb = sizeof(si);
-        if (CreateProcessW(exe.c_str(), nullptr, nullptr, nullptr, FALSE, 0, nullptr,
-                           g_installDir.c_str(), &si, &pi)) {
+        BOOL cp = CreateProcessW(exe.c_str(), nullptr, nullptr, nullptr, FALSE, 0, nullptr,
+                           g_installDir.c_str(), &si, &pi);
+        RunLog("CreateProcess returned ok=%d gle=%lu", (int)cp, GetLastError());
+        if (cp) {
             CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
         }
     }
@@ -620,7 +624,10 @@ static void ApplyFinishOptions(bool desktop, bool taskbar, bool run) {
 /* ---------- WebView2 消息与窗口 ---------- */
 static void HandleWebMessage(const std::string& json) {
     std::string type = JsonField(json, "type");
-    if (type == "win") {
+    if (type == "uiAck") {
+        RunLog("UI DOM ack: pct=%s stage=%s screen=%s",
+               JsonField(json, "pct").c_str(), JsonField(json, "stage").c_str(), JsonField(json, "screen").c_str());
+    } else if (type == "win") {
         std::string action = JsonField(json, "action");
         if (action == "minimize") ShowWindow(g_hwnd, SW_MINIMIZE);
         else if (action == "close") PostMessage(g_hwnd, WM_CLOSE, 0, 0);
@@ -651,7 +658,13 @@ static void HandleWebMessage(const std::string& json) {
         bool desktop = JsonField(json, "desktop") == "true";
         bool taskbar = JsonField(json, "taskbar") == "true";
         bool run = JsonField(json, "run") == "true";
-        ApplyFinishOptions(desktop, taskbar, run);
+        RunLog("finish clicked desktop=%d taskbar=%d run=%d", (int)desktop, (int)taskbar, (int)run);
+        // 放到工作线程执行，避免 CreateProcess 触发 SmartScreen/Defender 扫描 250MB 主程序时卡住界面
+        std::thread([desktop, taskbar, run]() {
+            CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            ApplyFinishOptions(desktop, taskbar, run);
+            CoUninitialize();
+        }).detach();
     }
 }
 

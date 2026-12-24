@@ -220,7 +220,7 @@ function drawProgress(p, stage, file){
   if (stage !== undefined) { $('miniStage').textContent = stage; $('pctSub').textContent = stage; }
   if (file !== undefined) $('miniFile').textContent = file;
 }
-window.addEventListener('message', (e) => {
+function handleHostMessage(e) {
   let m; try { m = JSON.parse(e.data); } catch(_) { return; }
   if (m.type === 'defaultPath' || m.type === 'path') $('installPath').value = m.path;
   else if (m.type === 'progress') drawProgress(m.percent, m.stage, m.file);
@@ -232,7 +232,15 @@ window.addEventListener('message', (e) => {
     $('btnInstall').disabled = false;
     $('btnInstall').textContent = '重试安装';
   }
-});
+  // 自检回执：把界面真实显示的进度和当前可见页面回传 C++ 记录到日志
+  if (m.type === 'progress' || m.type === 'done' || m.type === 'error') {
+    const vis = ['screenWelcome','screenProgress','screenDone'].find(id => !$(id).hidden) || 'none';
+    send({type:'uiAck', pct: $('pct').textContent, stage: $('pctSub').textContent, screen: vis});
+  }
+}
+// WebView2 的 PostWebMessageAsString 派发到 window.chrome.webview；同时保留 window 监听作兼容
+window.addEventListener('message', handleHostMessage);
+if (window.chrome && window.chrome.webview) window.chrome.webview.addEventListener('message', handleHostMessage);
 $('btnMin').onclick = () => send({type:'win', action:'minimize'});
 $('btnClose').onclick = () => send({type:'win', action:'close'});
 $('btnBrowse').onclick = () => send({type:'browse', current: $('installPath').value});
