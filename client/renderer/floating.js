@@ -81,7 +81,7 @@ rd.onFloatState((st) => {
   collapsed = Boolean(st?.collapsed);
   badge.hidden = collapsed;
   peek.hidden = !collapsed;
-  notice.hidden = !st?.showNotice;
+  notice.hidden = true; // 不再弹出超出 68px 窗口宽度的长条提示气泡
   $('noticeTitle').textContent = active ? '当前电脑正在被远程控制中' : 'RemoteDesk 已就绪';
   $('noticeSub').textContent = active ? '鼠标与键盘由主控端操作 · 贴边可隐藏图标' : '生成邀请码后即可开始远程控制';
   $('noticeDot').classList.toggle('idle', !active);

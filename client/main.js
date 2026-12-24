@@ -76,7 +76,8 @@ function saveConfig() {
 }
 
 // 主进程内置云端通道：渲染层只能传接口名与参数，拿不到服务地址与访问标识
-async function cloudCall({ method = 'GET', path = '', body, query, timeout = 30000 } = {}) {
+const cloudReqControllers = new Map();
+async function cloudCall({ method = 'GET', path = '', body, query, timeout = 30000, reqId = '' } = {}) {
   if (!CLOUD_ALLOWED_PATHS.test(path)) throw new Error('不允许的云端接口');
   const m = String(method).toUpperCase();
   if (m !== 'GET' && m !== 'POST') throw new Error('不允许的请求方式');
@@ -90,6 +91,8 @@ async function cloudCall({ method = 'GET', path = '', body, query, timeout = 300
   // 访问标识最后写入，渲染层无法通过 query 覆盖
   u.searchParams.set('sharecode', CLOUD_SHARECODE);
   const ctl = new AbortController();
+  const safeReqId = typeof reqId === 'string' ? reqId.slice(0, 64) : '';
+  if (safeReqId) cloudReqControllers.set(safeReqId, ctl);
   const timer = setTimeout(() => ctl.abort(), Math.min(Math.max(Number(timeout) || 30000, 1000), 60000));
   try {
     const res = await fetch(u.toString(), {
@@ -110,6 +113,7 @@ async function cloudCall({ method = 'GET', path = '', body, query, timeout = 300
     throw e;
   } finally {
     clearTimeout(timer);
+    if (safeReqId) cloudReqControllers.delete(safeReqId);
   }
 }
 
@@ -302,7 +306,11 @@ function createFloatingWindow() {
   });
   floatWin.setAlwaysOnTop(true, 'screen-saver');
   floatWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  floatWin.once('ready-to-show', () => { floatWin.showInactive(); emitFloatState(); });
+  floatWin.once('ready-to-show', () => {
+    if (floatState.controlled && config.floatingIcon !== false) floatWin.showInactive();
+    else floatWin.hide();
+    emitFloatState();
+  });
   floatWin.loadFile(path.join(__dirname, 'renderer', 'floating.html'));
   floatWin.on('closed', () => { floatWin = null; });
 }
@@ -368,6 +376,16 @@ app.whenReady().then(() => {
     return publicConfig();
   });
   ipcMain.handle('rd:cloud:call', (_e, req) => cloudCall(req));
+  ipcMain.handle('rd:cloud:abort', (_e, reqId) => {
+    const ctl = cloudReqControllers.get(String(reqId || ''));
+    if (ctl) { try { ctl.abort(); } catch (_) {} cloudReqControllers.delete(String(reqId || '')); return true; }
+    return false;
+  });
+  ipcMain.handle('rd:cloud:abort', (_e, reqId) => {
+    const ctl = cloudReqControllers.get(String(reqId || ''));
+    if (ctl) { try { ctl.abort(); } catch (_) {} cloudReqControllers.delete(String(reqId || '')); return true; }
+    return false;
+  });
   ipcMain.handle('rd:download:status', () => downloader?.status());
   ipcMain.handle('rd:download:start', () => downloader?.start());
   ipcMain.handle('rd:download:pause', () => downloader?.pause());
@@ -419,13 +437,26 @@ app.whenReady().then(() => {
     primary: d.primary,
   })));
   ipcMain.handle('rd:floating:visible', (_e, v) => {
-    if (v) { if (!floatWin) createFloatingWindow(); }
-    else if (floatWin && !floatWin.isDestroyed()) { floatWin.close(); floatWin = null; }
+    config.floatingIcon = Boolean(v);
+    if (v && floatState.controlled) {
+      if (!floatWin || floatWin.isDestroyed()) createFloatingWindow();
+      else if (!floatWin.isVisible()) floatWin.showInactive();
+    } else if (floatWin && !floatWin.isDestroyed()) {
+      floatWin.hide();
+    }
     return true;
   });
   ipcMain.handle('rd:setControlled', (_e, v) => {
     floatState.controlled = Boolean(v);
-    if (!v) { floatState.showNotice = false; clearTimeout(floatNoticeTimer); }
+    // 悬浮图标仅在「本机正在被远程控制」时显示，空闲/未远控一律隐藏
+    if (floatState.controlled && config.floatingIcon !== false) {
+      if (!floatWin || floatWin.isDestroyed()) createFloatingWindow();
+      else if (!floatWin.isVisible()) floatWin.showInactive();
+    } else if (floatWin && !floatWin.isDestroyed()) {
+      floatWin.hide();
+    }
+    floatState.showNotice = false;
+    clearTimeout(floatNoticeTimer);
     emitFloatState();
     return true;
   });
@@ -462,14 +493,11 @@ app.whenReady().then(() => {
     return true;
   });
   ipcMain.handle('rd:float:click', () => {
-    floatState.showNotice = !floatState.showNotice;
+    floatState.showNotice = false;
     clearTimeout(floatNoticeTimer);
-    if (floatState.showNotice) floatNoticeTimer = setTimeout(() => {
-      floatState.showNotice = false;
-      emitFloatState();
-    }, 4500);
     emitFloatState();
-    return floatState.showNotice;
+    if (win && !win.isDestroyed()) { win.show(); win.focus(); }
+    return true;
   });
 
   ipcMain.handle('rd:selftest:done', (_e, result) => {
@@ -482,7 +510,7 @@ app.whenReady().then(() => {
   ipcMain.on('rd:ready-to-close', () => { forceClose = true; app.quit(); });
 
   createWindow();
-  if (config.floatingIcon) createFloatingWindow();
+  // 不再在启动时创建桌面悬浮窗，避免桌面多出空闲图标或被裁断的提示气泡
   downloader?.resume();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });

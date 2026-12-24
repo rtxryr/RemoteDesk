@@ -3,9 +3,11 @@
 const DEFAULT_STUN = [
   'stun:stun.miwifi.com:3478',
   'stun:stun.qq.com:3478',
-  'stun:stun.l.google.com:19302',
-  'stun:stun1.l.google.com:19302',
   'stun:stun.cloudflare.com:3478',
+];
+// 公共 TURN 仅作 NAT 打洞失败时的中继兜底（ICE 自动优先直连，直连通就不会走中继）
+const DEFAULT_TURN = [
+  { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turns:openrelay.metered.ca:443'], username: 'openrelayproject', credential: 'openrelayproject' },
 ];
 
 class RemoteSession {
@@ -33,10 +35,18 @@ class RemoteSession {
     this.session = null;
     this.statsPoll = null;
     this.lastFeedbackSent = 0;
+    this.sid = '';
+    this.peerSid = '';
+    this.pendingIce = [];
+    this.lastOfferSentAt = 0;
+    this.lastHelloBeatAt = 0;
+    this.lastHelloOfferAt = 0;
+    this.negTimer = null;
   }
 
   buildIceServers() {
     const list = DEFAULT_STUN.map((urls) => ({ urls }));
+    for (const t of DEFAULT_TURN) list.push({ urls: t.urls.slice(), username: t.username, credential: t.credential });
     const c = this.config || {};
     if (c.turnUrl) {
       list.push({ urls: c.turnUrl, username: c.turnUser || '', credential: c.turnPass || '' });
@@ -48,7 +58,13 @@ class RemoteSession {
     this.session = { ...session, deviceId: session.deviceId || this.config?.deviceId || '' };
     const deviceId = this.session.deviceId;
     const peerDeviceId = this.session.peerDeviceId || '';
-    this.polite = deviceId < peerDeviceId;
+    this.polite = (this.role === 'controller'); // host 主动发 offer（impolite），controller 为 polite（标准完美协商）
+    this.sid = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    this.peerSid = '';
+    this.pendingIce = [];
+    this.lastOfferSentAt = 0;
+    this.lastHelloBeatAt = 0;
+    this.lastHelloOfferAt = 0;
     this.active = true;
     this.startedAt = Date.now();
 
@@ -56,6 +72,8 @@ class RemoteSession {
 
     this.signalAbort = new AbortController();
     this.signalLoop();
+    clearInterval(this.negTimer);
+    this.negTimer = setInterval(() => { this.negotiationTick().catch(() => {}); }, 1500);
     if (this.quality) {
       const sender = this.pc.getSenders().find((s) => s.track && s.track.kind === 'video');
       this.quality.attach(this.pc, sender || null, sender?.track || null);
@@ -90,6 +108,7 @@ class RemoteSession {
     pc.oniceconnectionstatechange = () => {
       if (pc.iceConnectionState === 'failed' && this.active) {
         try { pc.restartIce(); } catch (_) {}
+        this.lastOfferSentAt = 0; // 允许下一次 tick 立即补发新 offer 重新收集候选
       }
     };
     pc.ontrack = (ev) => {
@@ -100,8 +119,9 @@ class RemoteSession {
       if (!this.active) return;
       try {
         this.makingOffer = true;
+        this.lastOfferSentAt = Date.now();
         await pc.setLocalDescription();
-        await this.post('offer', pc.localDescription);
+        if (this.active && pc.localDescription) await this.post('offer', pc.localDescription);
       } catch (e) {
         console.warn('[rtc] negotiation failed', e.message);
       } finally {
@@ -130,6 +150,10 @@ class RemoteSession {
     if (notifyPeer) {
       try { await this.post('reconnect', { reason: 'high-latency' }); } catch (_) {}
     }
+    this.sid = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    this.peerSid = '';
+    this.pendingIce = [];
+    this.lastOfferSentAt = 0;
     if (this.pc) { try { this.pc.close(); } catch (_) {} }
     this.pc = null;
     this.reliable = null;
@@ -149,17 +173,28 @@ class RemoteSession {
 
   applyCodecPreference() {
     try {
-      const transceivers = this.pc.getTransceivers();
+      const transceivers = this.pc.getTransceivers().filter(t => !t.stopped && t.sender);
       if (!transceivers.length || typeof transceivers[0].setCodecPreferences !== 'function') return;
       const codecs = RTCRtpSender.getCapabilities('video')?.codecs || [];
       const pref = (this.config?.codec || 'auto').toUpperCase();
       const order = pref === 'auto' ? ['H264', 'VP9', 'VP8'] : [pref, 'H264', 'VP9', 'VP8'];
+      const isHighH264 = (c) => {
+        if (!c.mimeType.toUpperCase().endsWith('/H264')) return false;
+        const m = (c.sdpFmtpLine || '').match(/profile-level-id=([0-9a-fA-F]{6})/);
+        // 0x64/0x4D 为 High/Main profile（CABAC 压缩文字边缘更锐利），排除 0x42 Baseline 优先
+        if (!m) return true;
+        const p = parseInt(m[1].slice(0, 2), 16);
+        return p !== 0x42;
+      };
       const sorted = [];
       for (const name of order) {
-        for (const c of codecs) if (c.mimeType.toUpperCase().endsWith('/' + name)) sorted.push(c);
+        const group = codecs.filter(c => c.mimeType.toUpperCase().endsWith('/' + name));
+        // 同编码下 High/Main profile 排最前，其余保持原顺序
+        group.sort((a, b) => Number(isHighH264(b)) - Number(isHighH264(a)));
+        for (const c of group) if (!sorted.includes(c)) sorted.push(c);
       }
       for (const c of codecs) if (!sorted.includes(c)) sorted.push(c);
-      if (sorted.length) transceivers[0].setCodecPreferences(sorted);
+      for (const t of transceivers) t.setCodecPreferences(sorted);
     } catch (e) {
       console.warn('[rtc] codec preference skipped:', e.message);
     }
@@ -182,7 +217,53 @@ class RemoteSession {
   async post(type, data) {
     if (!this.active || !this.session) return;
     const { pairId, longCode, deviceId } = this.session;
-    return this.cloud.postSignal({ pairId, longCode, from: deviceId, type, data });
+    return this.cloud.postSignal({ pairId, longCode, from: deviceId, type, data, sid: this.sid });
+  }
+
+  // 未连通期间定期心跳与补发 offer：防止首次 offer/answer 丢失导致永久卡死
+  async negotiationTick() {
+    if (!this.active || !this.pc || !this.session) return;
+    const pc = this.pc;
+    if (pc.connectionState === 'connected' || pc.connectionState === 'closed') return;
+    const now = Date.now();
+    if (now - this.lastHelloBeatAt > 4000) {
+      this.lastHelloBeatAt = now;
+      await this.post('hello', { role: this.role, deviceName: this.config?.deviceName }).catch(() => {});
+    }
+    if (this.role === 'host' && !this.makingOffer && (pc.signalingState === 'stable' || pc.signalingState === 'have-local-offer')) {
+      if (now - this.lastOfferSentAt > 3500 && now - this.startedAt > 1500) {
+        await this.sendOfferNow(pc.signalingState === 'stable');
+      }
+    }
+  }
+
+  async sendOfferNow(createNew) {
+    if (!this.pc || !this.active || this.makingOffer) return;
+    const pc = this.pc;
+    try {
+      this.makingOffer = true;
+      this.lastOfferSentAt = Date.now();
+      if (createNew || !pc.localDescription) {
+        if (pc.signalingState === 'have-local-offer' && !createNew) {
+          // already have pending local offer, just re-post below
+        } else {
+          await pc.setLocalDescription();
+        }
+      }
+      if (this.active && pc.localDescription) await this.post('offer', pc.localDescription);
+    } catch (e) {
+      // non-fatal, next tick retries
+    } finally {
+      this.makingOffer = false;
+    }
+  }
+
+  async flushIce() {
+    if (!this.pc || !this.pc.remoteDescription || !this.pc.remoteDescription.type) return;
+    const list = this.pendingIce.splice(0);
+    for (const c of list) {
+      try { await this.pc.addIceCandidate(c); } catch (_) {}
+    }
   }
 
   async signalLoop() {
@@ -193,7 +274,8 @@ class RemoteSession {
         const res = await this.cloud.getSignal({ pairId, longCode, deviceId, wait: 20 }, abort.signal);
         if (!this.active) break;
         for (const m of res.messages || []) {
-          if (m.ts && this.startedAt && Number(m.ts) < this.startedAt - 15000) continue;
+          if (m.from && m.from === deviceId) continue;
+          if (!m.sid && m.ts && this.startedAt && Number(m.ts) < this.startedAt - 8000) continue;
           await this.handleSignal(m);
         }
       } catch (e) {
@@ -207,31 +289,60 @@ class RemoteSession {
   async handleSignal(m) {
     if (!this.pc || !this.active) return;
     const pc = this.pc;
+    if (!m || !m.type) return;
+    if (m.from && m.from === this.session.deviceId) return;
+
+    // 会话编号隔离：丢弃上一轮连接残留的 answer/ice；对端重启连接时（新 hello/offer）跟随新会话
+    const msgSid = typeof m.sid === 'string' ? m.sid : '';
+    if (msgSid) {
+      if (!this.peerSid) this.peerSid = msgSid;
+      else if (msgSid !== this.peerSid) {
+        if ((m.type === 'hello' || m.type === 'offer') && pc.connectionState !== 'connected') {
+          this.peerSid = msgSid;
+          this.pendingIce = [];
+        } else {
+          return;
+        }
+      }
+    }
+
     try {
       if (m.type === 'hello') {
-        if (this.role === 'host' && !this.makingOffer && pc.signalingState === 'stable' && pc.localDescription && !pc.remoteDescription) {
+        if (this.role === 'host' && !this.makingOffer && pc.connectionState !== 'connected' &&
+            (pc.signalingState === 'stable' || pc.signalingState === 'have-local-offer')) {
           const now = Date.now();
           if (!this.lastHelloOfferAt || now - this.lastHelloOfferAt > 3000) {
             this.lastHelloOfferAt = now;
-            await this.post('offer', pc.localDescription).catch(() => {});
+            await this.sendOfferNow(pc.signalingState === 'stable');
           }
         }
       } else if (m.type === 'offer' || m.type === 'answer') {
         const desc = m.data;
+        if (!desc || !desc.type) return;
+        if (desc.type === 'answer' && pc.signalingState !== 'have-local-offer') return; // 忽略迟到/重复 answer
         const readyForOffer = !this.makingOffer && (pc.signalingState === 'stable' || this.isSettingRemoteAnswerPending);
         const offerCollision = desc.type === 'offer' && !readyForOffer;
         this.ignoreOffer = !this.polite && offerCollision;
         if (this.ignoreOffer) return;
         this.isSettingRemoteAnswerPending = desc.type === 'answer';
-        await pc.setRemoteDescription(desc);
-        this.isSettingRemoteAnswerPending = false;
+        try {
+          await pc.setRemoteDescription(desc);
+        } finally {
+          this.isSettingRemoteAnswerPending = false;
+        }
         if (desc.type === 'offer') {
           await pc.setLocalDescription();
-          await this.post('answer', pc.localDescription);
+          if (this.active && pc.localDescription) await this.post('answer', pc.localDescription);
         }
+        await this.flushIce();
       } else if (m.type === 'ice') {
-        try { await pc.addIceCandidate(m.data); }
-        catch (e) { if (!this.ignoreOffer) console.warn('[rtc] addIceCandidate:', e.message); }
+        if (!m.data || !m.data.candidate) return;
+        if (!pc.remoteDescription || !pc.remoteDescription.type) {
+          this.pendingIce.push(m.data);
+          if (this.pendingIce.length > 256) this.pendingIce.shift();
+        } else {
+          try { await pc.addIceCandidate(m.data); } catch (_) { /* 忽略已失效的旧候选 */ }
+        }
       } else if (m.type === 'bye') {
         this.onState('remote-bye');
       } else if (m.type === 'quality') {
@@ -271,8 +382,13 @@ class RemoteSession {
 
   async stop() {
     if (!this.active) return;
+    // 先发 bye（限 1.5 秒，不阻塞本地关闭），再置 inactive 并中止信令长轮询
+    const byePromise = this.post('bye', {}).catch(() => {});
+    await Promise.race([byePromise, new Promise((r) => setTimeout(r, 1500))]);
     this.active = false;
-    try { await this.post('bye', {}); } catch (_) {}
+    clearInterval(this.negTimer);
+    this.negTimer = null;
+    this.pendingIce = [];
     if (this.signalAbort) this.signalAbort.abort();
     if (this.quality) this.quality.detach();
     if (this.pc) {

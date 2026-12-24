@@ -5,9 +5,17 @@
 class CloudClient {
   call(method, path, { body, query, signal, timeout = 30000 } = {}) {
     if (signal?.aborted) return Promise.reject(new Error('请求已取消'));
-    return rd.cloudCall({ method, path, body, query, timeout }).catch((e) => {
+    const reqId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+    let onAbort = null;
+    if (signal) {
+      onAbort = () => { try { if (window.rd && rd.cloudAbort) rd.cloudAbort(reqId); } catch (_) {} };
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+    return rd.cloudCall({ method, path, body, query, timeout, reqId }).catch((e) => {
       if (signal?.aborted) throw new Error('请求已取消');
       throw e;
+    }).finally(() => {
+      if (signal && onAbort) signal.removeEventListener('abort', onAbort);
     });
   }
   health() { return this.call('GET', '/api/health'); }

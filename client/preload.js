@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('rd', {
   configGet: () => ipcRenderer.invoke('rd:config:get'),
   configSet: (patch) => ipcRenderer.invoke('rd:config:set', patch),
   cloudCall: (req) => ipcRenderer.invoke('rd:cloud:call', req),
+  cloudAbort: (reqId) => ipcRenderer.invoke('rd:cloud:abort', reqId),
+  cloudAbort: (reqId) => ipcRenderer.invoke('rd:cloud:abort', reqId),
   info: () => ipcRenderer.invoke('rd:info'),
   display: () => ipcRenderer.invoke('rd:display'),
   sources: () => ipcRenderer.invoke('rd:sources'),

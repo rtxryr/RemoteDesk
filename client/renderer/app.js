@@ -296,7 +296,7 @@ async function quickConnect(pair) {
       pairId: res.pairId,
       longCode: pair.longCode,
       peerDeviceId: res.peerDeviceId || pair.peerDeviceId,
-      peerDeviceName: pair.peerDeviceName,
+      peerDeviceName: res.peerDeviceName || pair.peerDeviceName,
       mode: 'permanent',
       role: pair.role,
     });
@@ -424,6 +424,7 @@ async function handleHostControl(ctrl) {
 }
 
 async function beginSession(session) {
+  stopPermanentListener();
   if (S.session) await endSession(false);
   stopPending();
   S.session = session;
@@ -635,32 +636,38 @@ function setupInputForwarding() {
   });
 }
 
-function startPermanentListener() {
-  // 使用代数令牌防止旧循环未退出与新循环重叠互相吞信令；启动后立即开始首次轮询（不再干等 22 秒）
+function stopPermanentListener() {
   S.listenerGen = (S.listenerGen || 0) + 1;
+  if (S.listenerAbort) { try { S.listenerAbort.abort(); } catch (_) {} S.listenerAbort = null; }
+}
+
+function startPermanentListener() {
+  stopPermanentListener();
   const myGen = S.listenerGen;
+  const abort = new AbortController();
+  S.listenerAbort = abort;
   (async () => {
-    while (myGen === S.listenerGen && !S.session && !S.pending && !S.closing) {
+    while (myGen === S.listenerGen && !abort.signal.aborted && !S.session && !S.closing) {
       const pairs = (S.config.permanentPairs || []).filter((p) => p && p.role === 'host' && p.pairId && p.longCode);
-      if (!pairs.length) { await new Promise((r) => setTimeout(r, 5000)); continue; }
-      for (const p of pairs) {
-        if (myGen !== S.listenerGen || S.session || S.pending || S.closing) break;
+      if (!pairs.length) { await new Promise((r) => setTimeout(r, 4000)); continue; }
+      // 并行监听全部永久配对邮箱（最长 8 秒返回），命中任意一个立即中止其余轮询，绝不残留孤儿长轮询
+      let hit = null;
+      await Promise.all(pairs.map(async (p) => {
         try {
-          const res = await S.cloud.getSignal({ pairId: p.pairId, longCode: p.longCode, deviceId: S.config.deviceId, wait: 4 });
-          if (myGen !== S.listenerGen || S.session || S.pending || S.closing) break;
-          // hello 或 offer 都视为对方发来的连接请求（hello 由本端拉起会话后主动发 offer 完成握手）
+          const res = await S.cloud.getSignal({ pairId: p.pairId, longCode: p.longCode, deviceId: S.config.deviceId, wait: 8 }, abort.signal);
+          if (hit || abort.signal.aborted || myGen !== S.listenerGen || S.session) return;
           const reqMsg = (res.messages || []).find((m) => (m.type === 'hello' || m.type === 'offer') && m.from && m.from !== S.config.deviceId);
-          if (reqMsg) {
-            await rd.focus().catch(() => {});
-            toast(`永久配对设备「${p.peerDeviceName || '设备'}」请求一键连接`, 'ok');
-            await quickConnect(p);
-            break;
-          }
-        } catch (_) {
-          await new Promise((r) => setTimeout(r, 2000));
-        }
+          if (reqMsg) hit = p;
+        } catch (_) { /* 被取消或网络抖动，下一轮继续 */ }
+      }));
+      if (hit && myGen === S.listenerGen && !S.session && !S.closing) {
+        if (S.listenerAbort) { try { S.listenerAbort.abort(); } catch (_) {} }
+        try { await rd.focus(); } catch (_) {}
+        toast(`永久配对设备「${hit.peerDeviceName || '设备'}」请求一键连接`, 'ok');
+        await quickConnect(hit);
+        break;
       }
-      if (myGen === S.listenerGen) await new Promise((r) => setTimeout(r, 600));
+      if (!abort.signal.aborted && myGen === S.listenerGen) await new Promise((r) => setTimeout(r, 400));
     }
   })().catch(() => {});
 }
