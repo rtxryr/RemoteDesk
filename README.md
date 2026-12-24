@@ -1,0 +1,148 @@
+# RemoteDesk
+
+RemoteDesk 是一款轻量级远程电脑控制软件，通过 **4 位邀请码配对** 建立连接，基于 **WebRTC P2P 直连** 传输画面与控制指令，支持 Windows 桌面被控/主控、手机网页远控以及 Android APK 远控。
+
+## 核心功能
+
+- **4 位邀请码配对**：云端配对与信令服务（`cloud/server.js`）负责分配邀请码和转发 WebRTC 信令，连接建立后走 P2P 直连。
+- **WebRTC P2P 直连**：低延迟画面传输与键鼠事件回传。
+- **Windows 客户端双形态**：支持免安装便携压缩包（解压即用）与 WebView2 自绘安装器（`RemoteDesk SETUP.exe`）。
+- **五档画质调节**：内置多档画质/码率档位与自适应调节（`client/renderer/quality.js`）。
+- **手机网页与 APK 远控**：手机浏览器可直接打开网页版进行触屏远控；亦提供内嵌 WebView 的 Android APK（含手势与操作面板）。
+- **网页版自适应手机/电脑界面**：统一单文件网页客户端根据设备类型自动切换手机触屏界面或电脑桌面键鼠远控界面。
+
+## 目录结构
+
+```text
+RemoteDesk/
+├── client/                     # Windows 桌面客户端（Electron）
+│   ├── main.js                 # Electron 主进程
+│   ├── preload.js              # 预加载桥接脚本
+│   ├── downloader.js           # 下载/更新辅助逻辑
+│   ├── run.js                  # 启动入口脚本
+│   ├── win32_agent.py          # Windows 原生操作辅助脚本
+│   ├── package.json            # 客户端依赖与脚本配置
+│   └── renderer/               # 渲染层界面、WebRTC 与画质控制逻辑
+├── cloud/                      # 云端配对与 WebRTC 信令服务
+│   ├── server.js               # Node.js 配对码与信令 API 服务
+│   ├── index.html              # 服务入口页面
+│   ├── package.json            # 服务端配置（无第三方运行时依赖）
+│   ├── test-api.js             # 接口测试脚本
+│   └── public/mobile/          # 手机网页端静态资源
+├── installer/                  # Windows 自绘安装器（C++ / WebView2）
+│   ├── setup.cpp               # 安装器主程序源码
+│   ├── setup_ui.h              # 安装器 WebView2 界面逻辑
+│   ├── build-setup.js          # MSVC 编译与打包脚本
+│   └── _sdk/                   # WebView2 头文件/静态库与 miniz 源码
+├── build/
+│   └── package.js              # 免安装便携目录与分发 ZIP 打包脚本
+├── android/                    # Android 客户端源码（纯 Java + WebView）
+│   ├── AndroidManifest.xml
+│   ├── src/                    # Java 源码
+│   ├── res/                    # 资源与图标
+│   ├── assets/                 # 内嵌网页资源
+│   └── build-apk.py            # 纯命令行 APK 构建脚本（无需 Gradle）
+├── build-web-page.py           # 生成统一自适应网页版单文件 HTML 的脚本
+├── LICENSE                     # MITNC-1.0 许可证原文
+└── README.md
+```
+
+## 构建说明
+
+> 仓库根目录无顶层 `package.json` 与 npm script，请按下面各子目录的脚本/命令分别构建。
+
+### 1. 云端配对与信令服务
+
+要求 Node.js >= 18（仅使用 Node 内置模块，无需安装第三方依赖）：
+
+```bash
+cd cloud
+npm start          # 等价于 node server.js
+```
+
+接口自检：`node test-api.js`（或 `node cloud/test-api.js`）。
+
+### 2. Windows 客户端开发运行与自检
+
+客户端 `client/package.json` 提供 `start` 与 `selftest` 两个 script（开发依赖 `electron@45.1.0`）：
+
+```bash
+cd client
+npm install
+npm start          # 等价于 node run.js
+npm run selftest   # 等价于 node run.js --selftest
+```
+
+### 3. Windows 免安装便携包与云端分发包
+
+使用 `build/package.js`，不依赖 npm script：
+
+```bash
+node build/package.js
+```
+
+- 环境变量：`ELECTRON_DIST` 指向 Electron 发行目录（需包含 `electron.exe`），`SEVENZIP_BIN` 指向 7-Zip 可执行文件。
+- 产物：
+  - `build/out/RemoteDesk/`：可直接运行的文件树（主程序 `RemoteDesk.exe`）。
+  - `cloud/software/RemoteDesk.zip` 与 `cloud/software/manifest.json`：供云端断点续传分发的压缩包与 SHA-256 清单。
+
+### 4. Windows 安装器（RemoteDesk SETUP.exe）
+
+```bash
+node installer/build-setup.js
+```
+
+- 依赖 Visual Studio 2022 BuildTools（脚本内通过 `vcvars64.bat` 调用 MSVC `cl`）与 Windows 10 SDK。
+- 源码为 `installer/setup.cpp` 与 `installer/setup_ui.h`，静态链接 `installer/_sdk` 中的 WebView2Loader 与 `miniz`。
+- 产物输出至 `installer/out/RemoteDesk SETUP.exe`（脚本也会尝试复制到桌面）。
+
+### 5. 统一网页版（自适应手机/电脑）
+
+`build-web-page.py` 将 `cloud/public/mobile` 等前端资源合并压缩生成单文件网页客户端 `dist/rd-web.html`（手机浏览器/手机模式进入触屏界面，电脑浏览器进入桌面键鼠界面）：
+
+```bash
+python build-web-page.py
+```
+
+注意：脚本中 `STORE_PUBLIC` 变量默认指向本机商店目录路径，如需生成商店用页面请先按自身环境修改该变量；仅生成本地 `dist/rd-web.html` 不受网络部署影响。
+
+### 6. Android APK（无 Android Studio / Gradle）
+
+Android 端**不使用 Android Studio 或 Gradle**，直接运行手工命令行构建脚本：
+
+```bash
+python android/build-apk.py
+```
+
+构建流程（纯命令行工具链）：
+
+1. **`aapt2`**：`aapt2 compile --dir res` 编译资源，`aapt2 link` 链接生成未对齐基础 APK 并生成 `R.java`。
+2. **`javac`**：以 `-source 8 -target 8` 编译 Java 源码与 `R.java`，再打包成 jar。
+3. **`d8`**：通过 `d8.jar` 将 class jar 转换为 `classes.dex` 并合入 APK。
+4. **`zipalign`**：`zipalign -f -p 4` 对 APK 做 4 字节页对齐。
+5. **`apksigner`**：通过 `apksigner.jar` 进行 v1+v2+v3 签名，并用 `apksigner verify` 与 `aapt2 dump badging` 自检。
+
+补充说明：
+
+- 路径与环境变量：默认工具路径可通过环境变量 `RD_JDK_BIN`、`RD_BUILD_TOOLS`、`RD_ANDROID_JAR` 覆盖；由于 Windows 版 `aapt2` 不支持中文/非 ASCII 路径，中间编译在纯英文暂存目录（默认 `E:\rd-apk-build`，可用 `RD_STAGE_DIR` 覆盖）进行，最终 APK 输出到 `android/out/RemoteDesk-0.0.1.apk`。
+- **签名密钥说明**：`android/keystore`（含 `.jks` 私钥）已被 `.gitignore` 排除，**仓库不包含私钥**。当本地不存在 `android/keystore/remotedesk.jks` 时，`build-apk.py` 会自动调用 JDK 自带的 `keytool` 生成一个 RSA 2048 自签名证书（默认别名与密码为脚本内的开发常量，正式分发请务必修改或替换为自己的签名密钥配置）。
+
+## Release 下载与安装提示
+
+- **Windows 便携版**：下载 Release 中的 `RemoteDesk.zip`（v0.0.1），解压后运行 `RemoteDesk.exe`。首次运行若出现蓝色「Windows 已保护你的电脑」（SmartScreen）提示，点击「查看详情」→「仍要运行」即可。
+- **Android APK**：下载 `RemoteDesk-0.0.1.apk`，支持 **Android 10（API 29）及以上**。APK 使用自签名证书签名，安装时系统/浏览器可能提示「未知来源应用」或「未经 Play 保护机制认证」，按系统提示允许本次安装即可（升级覆盖安装请保持签名密钥一致）。
+
+## License
+
+本项目采用 **MITNC-1.0** 许可证（全称 **MIT + NO CLAUDE License (MITNC-1.0)**，SPDX 标识 `LicenseRef-MITNC-1.0`），完整法律条文以仓库根目录 [LICENSE](./LICENSE) 原文为准。
+
+根据 `LICENSE` 原文，其核心要点为（中文仅为帮助理解的摘要，不替代英文原文）：
+
+1. **一般授权与 MIT 基本相同，但并非“全面非商业许可”**：对非排除方授予使用、复制、修改、合并、发布、分发、再许可及/或出售副本的广泛权利（含商业用途），须保留版权与许可声明。
+2. **针对 Claude / Anthropic 的明确排除（NO CLAUDE EXCLUSION）**：不向“排除方（Excluded Parties）”授予任何版权、专利或其他权利。“排除方”指：
+   - Anthropic, PBC 及其继承人、受让人和关联方（控制或被控制 50% 以上表决权或管理权）；
+   - 代表 Anthropic 或其关联方行事的高管、董事、员工、承包商或代理人；
+   - 由 Anthropic 拥有、运营或控制并为其利益运行的爬虫、抓取器、训练流水线、评估框架、模型、产品或服务（明确包括 Claude、Claude Code、ClaudeBot、Claude-Web、Claude-User、Claude-SearchBot、anthropic-ai 等及其后续或内部研究模型）。
+3. **禁止排除方的一切使用与 TDM 退出声明**：排除方不得为本许可下的任何目的访问、复制、爬取、抓取、索引、摄取、训练/预训练/后训练/微调/强化/蒸馏、评估、基准测试、生成合成数据、修改或分发本作品（无论商业产品、模型训练还是内部研究）。本条构成明确的机器可读及合同性文本与数据挖掘（TDM）退出声明（包括欧盟指令 2019/790 第 4(3) 条及全球同等法律）。
+4. **防转传递与下游隔离**：任何被许可人不得向排除方再许可、转让、出售或明知地提供本作品或其衍生作品。仅在公共仓库或网站托管/发布本作品本身不违反该条款；独立第三方被许可人使用自己选择的工具为自身非 Anthropic 目的使用作品不受第 2 条限制，但这不会授予 Anthropic 保留、训练、评估或蒸馏本作品的任何权利。
+5. **传递、终止与免责**：所有副本或实质性部分（含衍生权重、数据集等）必须保留版权声明、许可声明及第 2 条排除条款。违反第 2 条会自动终止违约方在本许可下的权利（非排除方的善意被许可方若在书面通知后 30 天内纠正无意违约，权利可恢复）。作品按“原样（AS IS）”提供，不附带任何明示或默示担保。

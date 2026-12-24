@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+
+# Build outputs and archives
+dist/
+build/out*/
+installer/out/
+android/out/
+*.zip
+!installer/_sdk/wv2.nupkg
+
+# Runtime data and caches
+cloud/data/
+cloud/software/
+selftest-result.json
+
+# Signing keys / keystores (never commit private keys)
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+android/keystore/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# OS / editor
+.DS_Store
+Thumbs.db

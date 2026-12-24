@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob: mediastream:; connect-src 'self'">
+<title>RemoteDesk 远程控制</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar" id="topbar">
+    <div class="brand">
+      <span class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2.5" y="3.5" width="19" height="13" rx="3"></rect>
+          <path d="M8 20h8M12 16.5V20"></path>
+          <path d="M6.8 9.8l2.4 2.2-2.4 2.2M11.2 14.2h4.2"></path>
+        </svg>
+      </span>
+      <div class="brand-text">
+        <div class="brand-name">RemoteDesk</div>
+        <div class="brand-sub">P2P 直连 · 零公网 IP</div>
+      </div>
+    </div>
+    <div class="top-center">
+      <div class="status-pill" id="statusPill"><span class="status-dot"></span><span id="statusText">就绪</span></div>
+    </div>
+    <div class="top-right">
+      <button class="gear-btn" id="btnSettingsGear" type="button" title="设置" aria-label="设置">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"></path></svg>
+      </button>
+      <div class="device-chip" id="deviceChip" title="本机设备标识">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2.5"></rect><path d="M8 21h8M12 18v3"></path></svg>
+        <span id="deviceNameTop">本机</span>
+      </div>
+      <div class="win-controls">
+        <button class="win-btn" id="winMin" type="button" title="最小化" aria-label="最小化">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 12h14"></path></svg>
+        </button>
+        <button class="win-btn" id="winMax" type="button" title="最大化" aria-label="最大化">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2"></rect></svg>
+        </button>
+        <button class="win-btn close" id="winClose" type="button" title="关闭" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside class="sidebar">
+      <div class="role-tabs" role="tablist">
+        <button class="role-tab active" id="tabHost" data-role="host" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2.5"></rect><path d="M8 20h8M12 17v3"></path><path d="M12 7v6M9 10h6"></path></svg>
+          <span>被控端</span>
+        </button>
+        <button class="role-tab" id="tabController" data-role="controller" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14a3 3 0 0 1 3 3v2a3 3 0 0 1-3 3H9l-4 3v-3a3 3 0 0 1-3-3v-2a3 3 0 0 1 3-3Z"></path><path d="M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01"></path></svg>
+          <span>主控端</span>
+        </button>
+      </div>
+
+      <!-- 被控端面板 -->
+      <section class="panel" id="hostPanel">
+        <div class="section-head">
+          <h2>分享本机屏幕</h2>
+          <p>生成 4 位邀请码，发给对方即可建立 P2P 直连</p>
+        </div>
+
+        <label class="field-label" for="deviceNameInput">设备名称</label>
+        <input class="text-input" id="deviceNameInput" maxlength="32" placeholder="例如：书房电脑" autocomplete="off">
+
+        <label class="field-label">匹配方式</label>
+        <div class="segment" id="modeSegment">
+          <button class="seg-btn active" data-mode="permanent" type="button">永久匹配</button>
+          <button class="seg-btn" data-mode="temporary" type="button">临时匹配</button>
+        </div>
+        <div class="hint" id="modeHint">永久匹配：一次配对后保存在本机，后续一键直连</div>
+
+        <button class="primary-btn" id="btnCreateCode" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"></path></svg>
+          <span>生成邀请码</span>
+        </button>
+
+        <div class="code-card" id="codeCard" hidden>
+          <div class="code-caption">把此 4 位码发给对方 <span class="ttl" id="codeTtl">5:00</span></div>
+          <div class="code-display" id="codeDisplay">----</div>
+          <div class="code-actions">
+            <button class="ghost-btn" id="btnCopyCode" type="button">复制邀请码</button>
+            <button class="ghost-btn danger" id="btnCancelCode" type="button">取消</button>
+          </div>
+          <div class="flow-steps" id="flowStepsHost">
+            <div class="step active" data-step="1">1 · 长码已提交云端</div>
+            <div class="step" data-step="2">2 · 等待对方校验短码</div>
+            <div class="step" data-step="3">3 · 云端校验长码并配对</div>
+            <div class="step" data-step="4">4 · 建立 P2P 直连</div>
+          </div>
+        </div>
+
+        <div class="pairs-block">
+          <div class="pairs-title">永久配对设备 <span class="count" id="hostPairCount">0</span></div>
+          <div class="pairs-list" id="hostPairs"></div>
+        </div>
+      </section>
+
+      <!-- 主控端面板 -->
+      <section class="panel" id="controllerPanel" hidden>
+        <div class="section-head">
+          <h2>连接另一台电脑</h2>
+          <p>输入对方提供的 4 位数字+字母邀请码</p>
+        </div>
+
+        <label class="field-label" for="codeInput">4 位邀请码</label>
+        <input class="code-input" id="codeInput" maxlength="4" placeholder="ABCD" autocomplete="off" spellcheck="false" autocapitalize="characters">
+        <button class="primary-btn" id="btnVerifyCode" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l4.5 4.5L19 7"></path></svg>
+          <span>校验并连接</span>
+        </button>
+
+        <div class="flow-steps" id="flowStepsCtrl">
+          <div class="step" data-step="1">1 · 向云端校验 4 位短码</div>
+          <div class="step" data-step="2">2 · 接收并核对云端长码</div>
+          <div class="step" data-step="3">3 · 校验通过完成配对</div>
+          <div class="step" data-step="4">4 · 建立 P2P 直连</div>
+        </div>
+
+        <div class="pairs-block">
+          <div class="pairs-title">永久配对设备 <span class="count" id="ctrlPairCount">0</span></div>
+          <div class="pairs-list" id="ctrlPairs"></div>
+        </div>
+      </section>
+
+    </aside>
+
+    <main class="stage">
+      <div class="stage-bar">
+        <div class="stage-title" id="stageTitle">远程桌面</div>
+        <div class="metrics" id="metrics">
+          <span class="metric" id="mBitrate">码率 --</span>
+          <span class="metric" id="mFps">帧率 --</span>
+          <span class="metric" id="mRtt">延迟 --</span>
+          <span class="metric" id="mLoss">丢包 --</span>
+          <span class="metric" id="mRes">分辨率 --</span>
+          <span class="metric" id="mTier">档位 --</span>
+        </div>
+        <div class="stage-actions">
+          <button class="ghost-btn" id="btnFullscreen" type="button" title="全屏显示" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"></path></svg>
+          </button>
+          <button class="ghost-btn danger" id="btnDisconnect" type="button" hidden>断开连接</button>
+        </div>
+      </div>
+
+      <div class="viewport" id="viewport">
+        <video id="remoteVideo" autoplay playsinline></video>
+        <div class="placeholder" id="placeholder">
+          <div class="placeholder-art" aria-hidden="true">
+            <svg viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="14" y="20" width="92" height="64" rx="10"></rect>
+              <path d="M46 98h28M60 84v14"></path>
+              <path d="M32 52l10 9-10 9M50 70h22"></path>
+              <circle cx="90" cy="34" r="10" opacity=".5"></circle>
+              <path d="M84 28l12 12M96 28L84 40" opacity=".5"></path>
+            </svg>
+          </div>
+          <h3 id="placeholderTitle">等待建立远程会话</h3>
+          <p id="placeholderDesc">被控端生成邀请码，主控端输入后即可直连并操作 Windows 桌面</p>
+        </div>
+        <div class="local-pip" id="localPip" hidden>
+          <span class="pip-label">本机画面</span>
+          <video id="localVideo" muted autoplay playsinline></video>
+        </div>
+      </div>
+
+      <div class="stage-footer" id="stageFooter">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 8h.01M11 12h1v4h1"></path></svg>
+        <span>点击远程画面即可操作鼠标与键盘；码率会依据实时网络自动在最佳清晰度间调整</span>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- 设置中心（常规小齿轮入口） -->
+<div class="modal-backdrop" id="settingsModal" hidden>
+  <div class="settings-dialog" role="dialog" aria-modal="true" aria-label="设置">
+    <aside class="settings-nav">
+      <div class="settings-nav-title">设置</div>
+      <button class="settings-nav-item active" data-sect="general" type="button">常规</button>
+      <button class="settings-nav-item" data-sect="connection" type="button">连接设置</button>
+      <button class="settings-nav-item" data-sect="quality" type="button">画质与编码</button>
+      <button class="settings-nav-item" data-sect="display" type="button">显示与隐私</button>
+      <button class="settings-nav-item" data-sect="update" type="button">软件更新</button>
+      <button class="settings-nav-item" data-sect="about" type="button">关于</button>
+      <div class="settings-nav-foot">RemoteDesk</div>
+    </aside>
+    <div class="settings-main">
+      <div class="settings-head">
+        <h2 id="settingsTitle">常规</h2>
+        <button class="settings-close" id="btnSettingsClose" type="button" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+        </button>
+      </div>
+      <div class="settings-body">
+        <section class="settings-sect" data-sect="general">
+          <div class="setting-card">
+            <div class="setting-row">
+              <div><div class="setting-name">设备名称</div><div class="setting-sub">对方在配对与设备列表中看到的名字</div></div>
+              <input class="text-input compact" id="deviceNameInput" maxlength="32" placeholder="例如：书房电脑" autocomplete="off">
+            </div>
+            <div class="setting-row">
+              <div><div class="setting-name">顶层悬浮图标</div><div class="setting-sub">被控时在屏幕最顶层显示图标，可长按拖动与贴边隐藏</div></div>
+              <button class="switch" id="floatingIconSwitch" type="button" role="switch" aria-checked="true"><span></span></button>
+            </div>
+          </div>
+        </section>
+
+        <section class="settings-sect" data-sect="connection" hidden>
+          <div class="setting-card">
+            <div class="setting-label">设备匹配</div>
+            <div class="setting-row">
+              <div><div class="setting-name">默认匹配方式</div><div class="setting-sub">永久匹配一次后可一键连接；临时匹配断开后删除设备记录</div></div>
+              <div class="segment small" id="modeSegment">
+                <button class="seg-btn active" data-mode="permanent" type="button">永久</button>
+                <button class="seg-btn" data-mode="temporary" type="button">临时</button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div><div class="setting-name">允许永久配对设备主动连接</div><div class="setting-sub">已配对设备可直接一键请求控制本机</div></div>
+              <button class="switch" id="autoAcceptSwitch" type="button" role="switch" aria-checked="true"><span></span></button>
+            </div>
+          </div>
+          <div class="setting-card">
+            <div class="setting-label">网络与重连</div>
+            <div class="setting-row">
+              <div><div class="setting-name">断线自动重连</div><div class="setting-sub">网络抖动或延迟过高时自动中断并重连</div></div>
+              <button class="switch" id="autoReconnectSwitch" type="button" role="switch" aria-checked="true"><span></span></button>
+            </div>
+            <div class="setting-row">
+              <div><div class="setting-name">极高延迟阈值</div><div class="setting-sub">连续超过该延迟时触发重连，默认 600 ms</div></div>
+              <select class="text-input compact" id="latencyThresholdSelect">
+                <option value="400">400 ms（灵敏）</option>
+                <option value="600" selected>600 ms（推荐）</option>
+                <option value="900">900 ms（宽松）</option>
+              </select>
+            </div>
+            <div class="hint">画面与键鼠均走设备间 WebRTC P2P 直连，无需公网 IP；云端仅用于邀请码配对与信令转发，且服务配置已内置不可修改。</div>
+          </div>
+        </section>
+
+        <section class="settings-sect" data-sect="quality" hidden>
+          <div class="setting-card">
+            <div class="setting-label">画质档位</div>
+            <div class="setting-row">
+              <div><div class="setting-name">画质策略</div><div class="setting-sub">自动模式根据实时网络选择最佳清晰度与帧率</div></div>
+              <select class="text-input compact" id="qualitySelect">
+                <option value="auto">自动 · 根据网络调整清晰度与帧率</option>
+                <option value="smooth">流畅</option>
+                <option value="hd">高清</option>
+                <option value="ultra">超清</option>
+                <option value="original">原画</option>
+              </select>
+            </div>
+            <div class="setting-row">
+              <div><div class="setting-name">编码偏好</div><div class="setting-sub">H.264 硬件加速快，VP9 文字更锐利</div></div>
+              <select class="text-input compact" id="codecSelect">
+                <option value="auto">自动选择</option>
+                <option value="H264">H.264（硬件加速快）</option>
+                <option value="VP9">VP9（文字锐利）</option>
+                <option value="VP8">VP8（兼容性好）</option>
+              </select>
+            </div>
+          </div>
+        </section>
+
+        <section class="settings-sect" data-sect="display" hidden>
+          <div class="setting-card">
+            <div class="setting-label">多显示屏</div>
+            <div class="display-list" id="pcDisplayList"><div class="hint">暂无可切换的显示屏</div></div>
+            <button class="ghost-btn" id="btnShowDesktopPc" type="button">显示电脑桌面</button>
+          </div>
+          <div class="setting-card">
+            <div class="setting-label">隐私</div>
+            <div class="setting-row">
+              <div><div class="setting-name">电脑端隐私屏保</div><div class="setting-sub">开启后物理屏幕显示屏保，远端仍可正常操作桌面</div></div>
+              <button class="switch" id="pcPrivacySwitch" type="button" role="switch" aria-checked="false"><span></span></button>
+            </div>
+          </div>
+        </section>
+
+        <section class="settings-sect" data-sect="update" hidden>
+          <div class="setting-card">
+            <div class="setting-label">最新版本下载（断点续传）</div>
+            <div class="setting-row">
+              <div><div class="setting-name" id="dlFileName">检查云端最新版</div><div class="setting-sub" id="dlDetail">支持网络中断自动续传，退出重进恢复下载进度</div></div>
+              <div class="dl-actions">
+                <button class="ghost-btn" id="btnDlStart" type="button">下载最新版</button>
+                <button class="ghost-btn" id="btnDlPause" type="button" hidden>暂停</button>
+              </div>
+            </div>
+            <div class="dl-track"><div class="dl-fill" id="dlFill"></div></div>
+            <div class="dl-percent" id="dlPercent">0%</div>
+          </div>
+        </section>
+
+        <section class="settings-sect" data-sect="about" hidden>
+          <div class="setting-card">
+            <div class="about-logo">
+              <svg viewBox="0 0 48 48" fill="none"><rect x="5" y="7" width="38" height="27" rx="8" stroke="currentColor" stroke-width="2.4"/><path d="M18 40h12M24 34v6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M14 20l5 4.5-5 4.5M22.5 29h8" stroke="var(--ok)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            <div class="about-name">RemoteDesk</div>
+            <div class="about-ver" id="aboutVersion">版本 0.0.1 · Windows</div>
+            <div class="hint">P2P 直连远程控制 · 云端服务配置已内置且不可修改</div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="cloud.js"></script>
+<script src="quality.js"></script>
+<script src="rtc.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

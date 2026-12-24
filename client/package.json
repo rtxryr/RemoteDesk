@@ -1,0 +1,14 @@
+{
+  "name": "remote-desk",
+  "version": "0.0.1",
+  "private": true,
+  "description": "RemoteDesk 远程电脑控制 · P2P 直连 + 4 位邀请码配对",
+  "main": "main.js",
+  "scripts": {
+    "start": "node run.js",
+    "selftest": "node run.js --selftest"
+  },
+  "devDependencies": {
+    "electron": "45.1.0"
+  }
+}

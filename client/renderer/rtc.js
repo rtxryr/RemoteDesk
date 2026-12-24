@@ -1,0 +1,288 @@
+'use strict';
+
+const DEFAULT_STUN = [
+  'stun:stun.miwifi.com:3478',
+  'stun:stun.qq.com:3478',
+  'stun:stun.l.google.com:19302',
+  'stun:stun1.l.google.com:19302',
+  'stun:stun.cloudflare.com:3478',
+];
+
+class RemoteSession {
+  constructor(opts) {
+    this.cloud = opts.cloud;
+    this.config = opts.config;
+    this.role = opts.role;            // 'host' | 'controller'
+    this.localStream = opts.localStream || null;
+    this.onState = opts.onState || (() => {});
+    this.onTrack = opts.onTrack || (() => {});
+    this.onData = opts.onData || (() => {});
+    this.onFeedback = opts.onFeedback || (() => {});
+    this.onDirective = opts.onDirective || (() => {});
+    this.onControl = opts.onControl || (() => {});
+    this.quality = opts.quality || null;
+
+    this.pc = null;
+    this.active = false;
+    this.makingOffer = false;
+    this.ignoreOffer = false;
+    this.isSettingRemoteAnswerPending = false;
+    this.reliable = null;
+    this.unreliable = null;
+    this.signalAbort = null;
+    this.session = null;
+    this.statsPoll = null;
+    this.lastFeedbackSent = 0;
+  }
+
+  buildIceServers() {
+    const list = DEFAULT_STUN.map((urls) => ({ urls }));
+    const c = this.config || {};
+    if (c.turnUrl) {
+      list.push({ urls: c.turnUrl, username: c.turnUser || '', credential: c.turnPass || '' });
+    }
+    return list;
+  }
+
+  async start(session) {
+    this.session = { ...session, deviceId: session.deviceId || this.config?.deviceId || '' };
+    const deviceId = this.session.deviceId;
+    const peerDeviceId = this.session.peerDeviceId || '';
+    this.polite = deviceId < peerDeviceId;
+    this.active = true;
+
+    this.setupPc();
+
+    this.signalAbort = new AbortController();
+    this.signalLoop();
+    if (this.quality) {
+      const sender = this.pc.getSenders().find((s) => s.track && s.track.kind === 'video');
+      this.quality.attach(this.pc, sender || null, sender?.track || null);
+    }
+    // 通知对端已上线，可立即开始协商
+    await this.post('hello', { role: this.role, deviceName: this.config?.deviceName });
+    return this;
+  }
+
+  setupPc() {
+    const pc = new RTCPeerConnection({
+      iceServers: this.buildIceServers(),
+      iceCandidatePoolSize: 8,
+      bundlePolicy: 'max-bundle',
+      rtcpMuxPolicy: 'require',
+    });
+    this.pc = pc;
+    this.onState('connecting');
+
+    pc.onicecandidate = ({ candidate }) => {
+      if (candidate && this.active) {
+        this.post('ice', candidate.toJSON()).catch(() => {});
+      }
+    };
+    pc.onconnectionstatechange = () => {
+      const s = pc.connectionState;
+      if (s === 'connected') this.onState('connected');
+      else if (s === 'disconnected' || s === 'failed' || s === 'closed') {
+        if (this.active) this.onState('failed', s);
+      }
+    };
+    pc.oniceconnectionstatechange = () => {
+      if (pc.iceConnectionState === 'failed' && this.active) {
+        try { pc.restartIce(); } catch (_) {}
+      }
+    };
+    pc.ontrack = (ev) => {
+      if (ev.streams && ev.streams[0]) this.onTrack(ev.streams[0]);
+    };
+    pc.ondatachannel = (ev) => this.bindChannel(ev.channel);
+    pc.onnegotiationneeded = async () => {
+      if (!this.active) return;
+      try {
+        this.makingOffer = true;
+        await pc.setLocalDescription();
+        await this.post('offer', pc.localDescription);
+      } catch (e) {
+        console.warn('[rtc] negotiation failed', e.message);
+      } finally {
+        this.makingOffer = false;
+      }
+    };
+
+    if (this.role === 'host') {
+      // 被控端创建数据通道与视频轨道，主动发起 Offer
+      this.bindChannel(pc.createDataChannel('input', { ordered: true }));
+      this.bindChannel(pc.createDataChannel('move', { ordered: false, maxRetransmits: 0 }));
+      if (this.localStream) {
+        for (const track of this.localStream.getVideoTracks()) {
+          track.contentHint = 'detail'; // 优化屏幕文字锐度
+          pc.addTrack(track, this.localStream);
+          this.applyCodecPreference();
+        }
+      }
+    }
+    return pc;
+  }
+
+  // 延迟极高或 ICE 失败时重建连接
+  async reconnect(notifyPeer = true) {
+    if (!this.session || !this.active) return;
+    if (notifyPeer) {
+      try { await this.post('reconnect', { reason: 'high-latency' }); } catch (_) {}
+    }
+    if (this.pc) { try { this.pc.close(); } catch (_) {} }
+    this.pc = null;
+    this.reliable = null;
+    this.unreliable = null;
+    this.makingOffer = false;
+    this.ignoreOffer = false;
+    this.isSettingRemoteAnswerPending = false;
+    await new Promise((r) => setTimeout(r, 250));
+    if (!this.active) return;
+    this.setupPc();
+    if (this.quality) {
+      const sender = this.pc.getSenders().find((s) => s.track && s.track.kind === 'video');
+      this.quality.attach(this.pc, sender || null, sender?.track || null);
+    }
+    await this.post('hello', { role: this.role, deviceName: this.config?.deviceName });
+  }
+
+  applyCodecPreference() {
+    try {
+      const transceivers = this.pc.getTransceivers().filter(t => !t.stopped && t.sender);
+      if (!transceivers.length || typeof transceivers[0].setCodecPreferences !== 'function') return;
+      const codecs = RTCRtpSender.getCapabilities('video')?.codecs || [];
+      const pref = (this.config?.codec || 'auto').toUpperCase();
+      const order = pref === 'auto' ? ['H264', 'VP9', 'VP8'] : [pref, 'H264', 'VP9', 'VP8'];
+      const isHighH264 = (c) => {
+        if (!c.mimeType.toUpperCase().endsWith('/H264')) return false;
+        const m = (c.sdpFmtpLine || '').match(/profile-level-id=([0-9a-fA-F]{6})/);
+        // 0x64/0x4D 为 High/Main profile（CABAC 压缩文字边缘更锐利），排除 0x42 Baseline 优先
+        if (!m) return true;
+        const p = parseInt(m[1].slice(0, 2), 16);
+        return p !== 0x42;
+      };
+      const sorted = [];
+      for (const name of order) {
+        const group = codecs.filter(c => c.mimeType.toUpperCase().endsWith('/' + name));
+        // 同编码下 High/Main profile 排最前，其余保持原顺序
+        group.sort((a, b) => Number(isHighH264(b)) - Number(isHighH264(a)));
+        for (const c of group) if (!sorted.includes(c)) sorted.push(c);
+      }
+      for (const c of codecs) if (!sorted.includes(c)) sorted.push(c);
+      for (const t of transceivers) t.setCodecPreferences(sorted);
+    } catch (e) {
+      console.warn('[rtc] codec preference skipped:', e.message);
+    }
+  }
+
+  bindChannel(ch) {
+    if (ch.label === 'move') this.unreliable = ch;
+    else this.reliable = ch;
+    ch.onmessage = (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch (_) { return; }
+      if (msg.kind === 'feedback') this.onFeedback(msg.data);
+      else if (msg.kind === 'directive') this.onDirective(msg.data);
+      else if (msg.kind === 'control') this.onControl(msg.data);
+      else this.onData(msg);
+    };
+    ch.onopen = () => this.onState(this.pc?.connectionState === 'connected' ? 'connected' : 'channel-open');
+  }
+
+  async post(type, data) {
+    if (!this.active || !this.session) return;
+    const { pairId, longCode, deviceId } = this.session;
+    return this.cloud.postSignal({ pairId, longCode, from: deviceId, type, data });
+  }
+
+  async signalLoop() {
+    const abort = this.signalAbort;
+    const { pairId, longCode, deviceId } = this.session;
+    while (this.active && !abort.signal.aborted) {
+      try {
+        const res = await this.cloud.getSignal({ pairId, longCode, deviceId, wait: 20 }, abort.signal);
+        if (!this.active) break;
+        for (const m of res.messages || []) {
+          await this.handleSignal(m);
+        }
+      } catch (e) {
+        if (!this.active || abort.signal.aborted) break;
+        console.warn('[rtc] signal poll error:', e.message);
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+    }
+  }
+
+  async handleSignal(m) {
+    if (!this.pc || !this.active) return;
+    const pc = this.pc;
+    try {
+      if (m.type === 'offer' || m.type === 'answer') {
+        const desc = m.data;
+        const readyForOffer = !this.makingOffer && (pc.signalingState === 'stable' || this.isSettingRemoteAnswerPending);
+        const offerCollision = desc.type === 'offer' && !readyForOffer;
+        this.ignoreOffer = !this.polite && offerCollision;
+        if (this.ignoreOffer) return;
+        this.isSettingRemoteAnswerPending = desc.type === 'answer';
+        await pc.setRemoteDescription(desc);
+        this.isSettingRemoteAnswerPending = false;
+        if (desc.type === 'offer') {
+          await pc.setLocalDescription();
+          await this.post('answer', pc.localDescription);
+        }
+      } else if (m.type === 'ice') {
+        try { await pc.addIceCandidate(m.data); }
+        catch (e) { if (!this.ignoreOffer) console.warn('[rtc] addIceCandidate:', e.message); }
+      } else if (m.type === 'bye') {
+        this.onState('remote-bye');
+      } else if (m.type === 'quality') {
+        this.onDirective(m.data);
+      } else if (m.type === 'reconnect') {
+        this.reconnect(false).catch(() => {});
+      }
+    } catch (e) {
+      console.warn('[rtc] handle signal', m.type, e.message);
+    }
+  }
+
+  sendInput(cmd, unreliable = false) {
+    const ch = unreliable ? this.unreliable : this.reliable;
+    if (ch && ch.readyState === 'open') {
+      try { ch.send(JSON.stringify(cmd)); } catch (_) {}
+    }
+  }
+
+  sendControl(data) {
+    const ch = this.reliable;
+    if (ch && ch.readyState === 'open') {
+      try { ch.send(JSON.stringify({ kind: 'control', data })); return true; } catch (_) {}
+    }
+    return false;
+  }
+
+  sendFeedback(data) {
+    const now = Date.now();
+    if (now - this.lastFeedbackSent < 1200) return;
+    this.lastFeedbackSent = now;
+    const ch = this.reliable;
+    if (ch && ch.readyState === 'open') {
+      try { ch.send(JSON.stringify({ kind: 'feedback', data })); } catch (_) {}
+    }
+  }
+
+  async stop() {
+    if (!this.active) return;
+    this.active = false;
+    try { await this.post('bye', {}); } catch (_) {}
+    if (this.signalAbort) this.signalAbort.abort();
+    if (this.quality) this.quality.detach();
+    if (this.pc) {
+      try { this.pc.close(); } catch (_) {}
+      this.pc = null;
+    }
+    this.reliable = null;
+    this.unreliable = null;
+  }
+}
+
+window.RemoteSession = RemoteSession;
