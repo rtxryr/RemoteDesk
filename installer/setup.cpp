@@ -24,6 +24,7 @@
 #include <sstream>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <sys/stat.h>
 #include <bcrypt.h>
 #include "miniz.h"
@@ -71,6 +72,8 @@ static void TestLog(const char* fmt, ...) {
 static ComPtr<ICoreWebView2Controller> g_controller;
 static ComPtr<ICoreWebView2> g_webview;
 static std::wstring g_installDir;
+static bool g_uiTestAuto = false;
+static std::wstring g_uiTestDir;
 
 static std::wstring Utf8ToWide(const std::string& s) {
     if (s.empty()) return {};
@@ -96,11 +99,44 @@ static std::string JsonEscape(const std::wstring& s) {
     }
     return out;
 }
+static std::mutex g_logMtx;
+static FILE* g_runLog = nullptr;
+static void RunLog(const char* fmt, ...) {
+    std::lock_guard<std::mutex> lk(g_logMtx);
+    if (!g_runLog) {
+        wchar_t dir[MAX_PATH]{};
+        DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", dir, MAX_PATH);
+        if (n == 0 || n >= MAX_PATH) return;
+        std::wstring base = std::wstring(dir) + L"\\RemoteDesk";
+        std::wstring folder = base + L"\\logs";
+        CreateDirectoryW(base.c_str(), nullptr);
+        CreateDirectoryW(folder.c_str(), nullptr);
+        g_runLog = _wfopen((folder + L"\\setup.log").c_str(), L"a");
+        if (!g_runLog) return;
+    }
+    SYSTEMTIME st{};
+    GetLocalTime(&st);
+    fprintf(g_runLog, "%02d:%02d:%02d.%03d ", st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
+    va_list ap; va_start(ap, fmt);
+    vfprintf(g_runLog, fmt, ap);
+    va_end(ap);
+    fprintf(g_runLog, "\n");
+    fflush(g_runLog);
+}
+
 static void PostJson(const std::string& json) {
     if (!g_webview) return;
     std::wstring w = Utf8ToWide(json);
-    g_webview->PostWebMessageAsString(w.c_str());
+    HRESULT hr = g_webview->PostWebMessageAsString(w.c_str());
+    (void)hr;
 }
+// 合并式进度投递：队列里最多只有 1 个 WM_APP_WORKER，避免下载每 64KB 一条消息把 WebView2 淹没
+static std::mutex g_repMtx;
+static WorkerMsg g_latestProgress;
+static bool g_progressQueued = false;
+static std::atomic<bool> g_finished{false};
+static std::atomic<int> g_progressMsgsSent{0};
+
 static void PostWorker(WorkerMsg* m) {
     PostMessage(g_hwnd, WM_APP_WORKER, 0, (LPARAM)m);
 }
@@ -138,14 +174,33 @@ static bool EnsureDir(const std::wstring& path) {
     return GetFileAttributesW(cur.c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 static void Report(double pct, const std::wstring& stage, const std::wstring& file) {
+    if (g_finished.load()) return;
     TestLog("PROGRESS %.1f %s %s", pct, WideToUtf8(stage).c_str(), WideToUtf8(file).c_str());
+    // 磁盘日志节流：阶段变化或整数百分比变化时记录（最多每 300ms 一条），便于排查卡点
+    static std::wstring s_lastStage;
+    static int s_lastIntPct = -1;
+    static ULONGLONG s_lastLogTick = 0;
+    int ip = (int)pct;
+    ULONGLONG now = GetTickCount64();
+    if (stage != s_lastStage || ip != s_lastIntPct || now - s_lastLogTick >= 3000) {
+        RunLog("PROGRESS %.2f%% stage=%s", pct, WideToUtf8(stage).c_str());
+        s_lastStage = stage; s_lastIntPct = ip; s_lastLogTick = now;
+    }
     if (!g_hwnd) return;
-    auto* m = new WorkerMsg();
-    m->percent = pct; m->stage = stage; m->file = file;
-    PostWorker(m);
+    {
+        std::lock_guard<std::mutex> lk(g_repMtx);
+        g_latestProgress.percent = pct;
+        g_latestProgress.stage = stage;
+        g_latestProgress.file = file;
+        if (g_progressQueued) return; // 已有待处理消息，UI 取消息时会拿到最新值
+        g_progressQueued = true;
+    }
+    PostWorker(nullptr); // nullptr 表示“读取最新进度槽位”
 }
 static void ReportError(const std::wstring& msg) {
     TestLog("ERROR %s", WideToUtf8(msg).c_str());
+    RunLog("ERROR %s", WideToUtf8(msg).c_str());
+    g_finished.store(true);
     if (!g_hwnd) return;
     auto* m = new WorkerMsg();
     m->done = true; m->error = msg;
@@ -153,6 +208,8 @@ static void ReportError(const std::wstring& msg) {
 }
 static void ReportDone() {
     TestLog("DONE");
+    RunLog("DONE");
+    g_finished.store(true);
     if (!g_hwnd) return;
     auto* m = new WorkerMsg();
     m->done = true;
@@ -186,23 +243,40 @@ static std::string JsonField(const std::string& j, const std::string& key) {
 static bool HttpGetWithStatus(const std::string& pathQuery, const std::string& extraHeaders,
                               std::function<bool(const char*, DWORD)> onChunk,
                               int* statusOut, std::string* bodyOut, std::string* err) {
-    HINTERNET sess = WinHttpOpen(L"RemoteDesk-Setup/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+    ULONGLONG t0 = GetTickCount64();
+    // 用 NO_PROXY 直连，避开 WinHTTP 默认代理自动检测(WPAD)在某些网络下卡几十秒甚至几分钟的问题
+    HINTERNET sess = WinHttpOpen(L"RemoteDesk-Setup/1.0", WINHTTP_ACCESS_TYPE_NO_PROXY,
                                 WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!sess) { if (err) *err = "无法初始化网络组件"; return false; }
-    WinHttpSetTimeouts(sess, 15000, 15000, 30000, 120000);
+    if (!sess) {
+        sess = WinHttpOpen(L"RemoteDesk-Setup/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                           WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    }
+    if (!sess) { if (err) *err = "无法初始化网络组件"; RunLog("WinHttpOpen failed gle=%lu", GetLastError()); return false; }
+    // 接收超时从 120 秒收紧到 20 秒：一旦连接静默挂死，20 秒内触发断点续传重试而不是让界面干等
+    WinHttpSetTimeouts(sess, 8000, 8000, 15000, 20000);
     HINTERNET conn = WinHttpConnect(sess, Utf8ToWide(CLOUD_HOST).c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0);
-    if (!conn) { WinHttpCloseHandle(sess); if (err) *err = "无法连接云端软件平台"; return false; }
+    if (!conn) {
+        DWORD e = GetLastError();
+        WinHttpCloseHandle(sess);
+        RunLog("WinHttpConnect failed gle=%lu ms=%llu", e, (unsigned long long)(GetTickCount64() - t0));
+        if (err) *err = "无法连接云端软件平台";
+        return false;
+    }
     const wchar_t* accept[] = { L"*/*", nullptr };
     HINTERNET req = WinHttpOpenRequest(conn, L"GET", Utf8ToWide(pathQuery).c_str(), nullptr,
                                       WINHTTP_NO_REFERER, accept, WINHTTP_FLAG_SECURE);
     if (!req) { WinHttpCloseHandle(conn); WinHttpCloseHandle(sess); return false; }
-    std::wstring headers = L"Accept: */*\r\n" + Utf8ToWide(extraHeaders);
-    BOOL ok = WinHttpSendRequest(req, headers.c_str(), (DWORD)headers.size(),
+    // 禁用自动解压，确保 zip 原始字节与 Content-Length / SHA-256 一致
+    DWORD decomp = 0;
+    WinHttpSetOption(req, WINHTTP_OPTION_DECOMPRESSION, &decomp, sizeof(decomp));
+    BOOL ok = WinHttpSendRequest(req, (L"Accept: */*\r\n" + Utf8ToWide(extraHeaders)).c_str(),
+                                 (DWORD)(L"Accept: */*\r\n" + Utf8ToWide(extraHeaders)).size(),
                                  WINHTTP_NO_REQUEST_DATA, 0, 0, 0);
     if (ok) ok = WinHttpReceiveResponse(req, nullptr);
     if (!ok) {
         DWORD e = GetLastError();
         WinHttpCloseHandle(req); WinHttpCloseHandle(conn); WinHttpCloseHandle(sess);
+        RunLog("HTTP headers failed gle=%lu ms=%llu", e, (unsigned long long)(GetTickCount64() - t0));
         if (err) { wchar_t b[128]{}; swprintf_s(b, L"网络中断 (%lu)，将自动续传", e); *err = WideToUtf8(b); }
         return false;
     }
@@ -210,23 +284,45 @@ static bool HttpGetWithStatus(const std::string& pathQuery, const std::string& e
     WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                         WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
     if (statusOut) *statusOut = (int)status;
-    std::vector<char> buf(65536);
+    RunLog("HTTP headers ok status=%lu ms=%llu", status, (unsigned long long)(GetTickCount64() - t0));
+    std::vector<char> buf(262144); // 256KB 读缓冲，减少系统调用与回调次数
+    bool readOk = true;
     while (true) {
         DWORD got = 0;
-        if (!WinHttpReadData(req, buf.data(), (DWORD)buf.size(), &got) || got == 0) break;
+        BOOL rok = WinHttpReadData(req, buf.data(), (DWORD)buf.size(), &got);
+        if (!rok) {
+            DWORD e = GetLastError();
+            RunLog("WinHttpReadData error gle=%lu ms=%llu", e, (unsigned long long)(GetTickCount64() - t0));
+            if (err) { wchar_t b[128]{}; swprintf_s(b, L"下载流中断 (%lu)，继续断点续传", e); *err = WideToUtf8(b); }
+            readOk = false;
+            break;
+        }
+        if (got == 0) break; // 正常 EOF
         if (onChunk && !onChunk(buf.data(), got)) break;
         if (bodyOut) bodyOut->append(buf.data(), got);
     }
     WinHttpCloseHandle(req); WinHttpCloseHandle(conn); WinHttpCloseHandle(sess);
-    return true;
+    return readOk;
 }
 
-static std::wstring FindLocalZip() {
-    std::wstring a = ExeDir() + L"\\RemoteDesk.zip";
-    if (GetFileAttributesW(a.c_str()) != INVALID_FILE_ATTRIBUTES) return a;
-    std::wstring b = DownloadsDir() + L"\\RemoteDesk.zip";
-    if (GetFileAttributesW(b.c_str()) != INVALID_FILE_ATTRIBUTES) return b;
-    return {};
+// 校验 zip 可正常打开且根目录含主程序 RemoteDesk.exe，杜绝半截 zip 被当成“本地完整包”
+static bool IsZipStructurallyValid(const std::wstring& path) {
+    mz_zip_archive zip{};
+    std::string u8 = WideToUtf8(path);
+    if (!mz_zip_reader_init_file(&zip, u8.c_str(), 0)) return false;
+    mz_uint n = mz_zip_reader_get_num_files(&zip);
+    bool found = false;
+    for (mz_uint i = 0; i < n; ++i) {
+        char nameBuf[1024]{};
+        mz_zip_reader_get_filename(&zip, i, nameBuf, sizeof(nameBuf));
+        std::string fn(nameBuf);
+        size_t slash = fn.find_last_of("/\\");
+        std::string base = slash == std::string::npos ? fn : fn.substr(slash + 1);
+        std::transform(base.begin(), base.end(), base.begin(), ::tolower);
+        if (base == "remotedesk.exe") { found = true; break; }
+    }
+    mz_zip_reader_end(&zip);
+    return found;
 }
 
 /* ---------- SHA-256（Windows CNG，用于校验续传后的完整安装包） ---------- */
@@ -260,62 +356,76 @@ static std::string Sha256FileHex(const std::wstring& path) {
     return std::string(hex, 64);
 }
 
-static std::wstring DownloadLatestZip() {
-    std::string latestBody, expectedSha, err;
-    long long totalSize = 0;
-    std::string dlUrl, fileName;
-    const std::string latestPath = std::string("/api/rd/software/latest?sharecode=") + std::string(CLOUD_SHARECODE);
-    int st = 0;
-    if (!HttpGetWithStatus(latestPath, "", nullptr, &st, &latestBody, &err) || st != 200) {
-        throw std::runtime_error("无法获取云端最新版信息，请检查网络后重试");
-    }
-    fileName = JsonField(latestBody, "fileName");
-    std::string sizeStr = JsonField(latestBody, "size");
-    dlUrl = JsonField(latestBody, "downloadUrl");
-    expectedSha = JsonField(latestBody, "sha256");
-    std::transform(expectedSha.begin(), expectedSha.end(), expectedSha.begin(), ::tolower);
-    if (fileName.empty() || sizeStr.empty()) throw std::runtime_error("云端版本清单不完整");
-    totalSize = std::stoll(sizeStr);
-    if (dlUrl.empty()) dlUrl = "/api/software/download";
-    if (dlUrl.find('?') == std::string::npos) dlUrl += std::string("?sharecode=") + CLOUD_SHARECODE;
-    else dlUrl += std::string("&sharecode=") + CLOUD_SHARECODE;
+struct LatestInfo {
+    std::string fileName, downloadUrl, sha256;
+    long long size = 0;
+};
 
-    std::wstring wName = Utf8ToWide(fileName);
-    // 防止路径穿越
+static bool FetchLatestInfo(LatestInfo& info) {
+    const std::string latestPath = std::string("/api/rd/software/latest?sharecode=") + std::string(CLOUD_SHARECODE);
+    for (int i = 0; i < 4; ++i) {
+        std::string latestBody, err;
+        int st = 0;
+        bool ok = HttpGetWithStatus(latestPath, "", nullptr, &st, &latestBody, &err);
+        RunLog("fetch latest attempt=%d ok=%d status=%d bodyLen=%zu", i + 1, (int)ok, st, latestBody.size());
+        if (ok && st == 200) {
+            info.fileName = JsonField(latestBody, "fileName");
+            std::string sizeStr = JsonField(latestBody, "size");
+            info.downloadUrl = JsonField(latestBody, "downloadUrl");
+            info.sha256 = JsonField(latestBody, "sha256");
+            std::transform(info.sha256.begin(), info.sha256.end(), info.sha256.begin(), ::tolower);
+            if (!info.fileName.empty() && !sizeStr.empty()) {
+                info.size = std::stoll(sizeStr);
+                if (info.downloadUrl.empty()) info.downloadUrl = "/api/rd/software/download";
+                if (info.downloadUrl.find('?') == std::string::npos) info.downloadUrl += std::string("?sharecode=") + CLOUD_SHARECODE;
+                else info.downloadUrl += std::string("&sharecode=") + CLOUD_SHARECODE;
+                return true;
+            }
+        }
+        Sleep(1000 * (i + 1));
+    }
+    return false;
+}
+
+static std::wstring FormatMbLine(long long offset, long long total) {
+    wchar_t buf[128]{};
+    double doneMb = offset / 1048576.0, totalMb = total / 1048576.0;
+    swprintf_s(buf, L"%s  (已下载 %.1f / %.1f MB)", L"RemoteDesk.zip", doneMb, totalMb);
+    return std::wstring(buf);
+}
+
+static std::wstring DownloadLatestZip(const LatestInfo& info) {
+    std::wstring wName = Utf8ToWide(info.fileName);
     for (wchar_t c : wName) if (c == L'\\' || c == L'/' || c == L':') { wName = L"RemoteDesk.zip"; break; }
     std::wstring dir = DownloadsDir();
     std::wstring part = dir + L"\\" + wName + L".part";
     std::wstring finalZip = dir + L"\\" + wName;
     std::wstring stateFile = dir + L"\\download-state.txt";
+    const long long totalSize = info.size;
+    const std::string expectedSha = info.sha256;
 
     long long offset = 0;
-    // 读取上次保存的下载进度，并以磁盘实际 .part 大小为准
-    {
-        std::ifstream sf(stateFile);
-        std::string fn, off;
-        if (std::getline(sf, fn) && std::getline(sf, off)) {
-            if (Utf8ToWide(fn) == wName) offset = std::stoll(off);
-        }
-    }
     if (GetFileAttributesW(part.c_str()) != INVALID_FILE_ATTRIBUTES) {
         struct _stat64 stPart{};
         _wstat64(part.c_str(), &stPart);
-        // 磁盘上的 .part 实际大小为准（状态文件可能在异常退出时滞后）
         offset = std::max(0LL, (long long)stPart.st_size);
-    } else offset = 0;
+    }
     if (offset > totalSize) { DeleteFileW(part.c_str()); offset = 0; }
 
     bool shaRetried = false;
 restart_download:
-    const int MAX_RETRY = 60;
+    const int MAX_RETRY = 30;
+    bool completed = false;
     for (int attempt = 0; attempt < MAX_RETRY; ++attempt) {
         std::string range = offset > 0 ? ("Range: bytes=" + std::to_string(offset) + "-\r\n") : "";
+        RunLog("download round attempt=%d startOffset=%lld/%lld", attempt + 1, offset, totalSize);
         FILE* fp = nullptr;
         bool aborted = false, opened = false;
         long long writtenThisRound = 0;
+        ULONGLONG roundStart = GetTickCount64();
         int code = 0;
         std::string e;
-        bool ok = HttpGetWithStatus(dlUrl, range, [&](const char* data, DWORD len) {
+        bool ok = HttpGetWithStatus(info.downloadUrl, range, [&](const char* data, DWORD len) {
             if (!opened) {
                 // 只有服务器真正返回 206 时才从断点追加；返回 200（不支持本次 Range）则从头覆盖
                 bool resumeAppend = (code == 206 && offset > 0);
@@ -328,36 +438,41 @@ restart_download:
             offset += len;
             writtenThisRound += len;
             double pct = totalSize > 0 ? (70.0 * offset / totalSize) : 0;
-            Report(pct, L"正在下载最新版", wName);
+            Report(pct, L"正在下载最新版", FormatMbLine(offset, totalSize));
             return true;
         }, &code, nullptr, &e);
         if (fp) fclose(fp);
-        if (aborted) throw std::runtime_error("无法写入下载缓存");
+        double secs = (GetTickCount64() - roundStart) / 1000.0;
+        RunLog("download round end attempt=%d ok=%d code=%d written=%lld totalOffset=%lld secs=%.2f err=%s",
+               attempt + 1, (int)ok, code, writtenThisRound, offset, secs, e.c_str());
+        if (aborted) throw std::runtime_error("无法写入下载缓存，请检查磁盘空间或杀毒软件拦截");
         if (code == 416) { DeleteFileW(part.c_str()); offset = 0; continue; }
         if (code == 206 || code == 200) {
-            if (offset >= totalSize && totalSize > 0) break;
-            // 连接提前断开：记录进度后自动续传
-            {
-                std::ofstream sf(stateFile, std::ios::binary | std::ios::trunc);
-                sf << fileName << "\n" << offset << "\n";
-            }
-            Sleep(1200 + std::min(attempt, 8) * 700);
-            continue;
-        }
-        if (!ok && e.empty()) e = "网络中断，等待自动续传";
-        {
+            if (offset >= totalSize && totalSize > 0) { completed = true; break; }
+            // 连接提前断开或 20 秒空闲超时：记录进度后自动续传
             std::ofstream sf(stateFile, std::ios::binary | std::ios::trunc);
-            sf << fileName << "\n" << offset << "\n";
+            sf << info.fileName << "\n" << offset << "\n";
+        } else {
+            std::ofstream sf(stateFile, std::ios::binary | std::ios::trunc);
+            sf << info.fileName << "\n" << offset << "\n";
+            if (!e.empty()) {
+                wchar_t eb[128]{};
+                swprintf_s(eb, L"%s", Utf8ToWide(e).c_str());
+                Report(70.0 * offset / std::max(1LL, totalSize), L"网络波动，正在自动续传", FormatMbLine(offset, totalSize));
+            }
         }
-        Report(70.0 * offset / std::max(1LL, totalSize), L"网络中断，正在自动续传", wName);
-        Sleep(1200 + std::min(attempt, 8) * 700);
-        if (attempt == MAX_RETRY - 1) throw std::runtime_error(e.empty() ? "下载多次中断，请检查网络后重试" : e);
+        Sleep(1000 + std::min(attempt, 6) * 500);
+    }
+    if (!completed) {
+        RunLog("download incomplete after retries offset=%lld", offset);
+        throw std::runtime_error("下载多次中断，请检查网络后重试（已保留断点进度）");
     }
     // 校验 sha256：若云端给了哈希且不匹配（例如旧 .part 来自不同版本），清掉重下一次
     if (!expectedSha.empty()) {
         Report(70, L"正在校验安装包完整性", wName);
         std::string actual = Sha256FileHex(part);
         if (actual != expectedSha) {
+            RunLog("sha256 mismatch actual=%s expected=%s", actual.c_str(), expectedSha.c_str());
             DeleteFileW(part.c_str());
             offset = 0;
             if (!shaRetried) { shaRetried = true; goto restart_download; }
@@ -365,11 +480,37 @@ restart_download:
         }
     }
     DeleteFileW(stateFile.c_str());
-    if (_wrename(part.c_str(), finalZip.c_str()) != 0) {
-        if (GetFileAttributesW(finalZip.c_str()) == INVALID_FILE_ATTRIBUTES)
-            throw std::runtime_error("无法保存下载文件");
+    // 先删旧的同名缓存 zip 再原子替换，避免 Windows 下 rename 目标已存在而静默保留旧坏包
+    DeleteFileW(finalZip.c_str());
+    if (!MoveFileExW(part.c_str(), finalZip.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        throw std::runtime_error("无法保存下载文件");
     }
     return finalZip;
+}
+
+static std::wstring FindLocalZip(const LatestInfo& info, bool manifestOk) {
+    // 桌面/同目录用户自备包 + 下载缓存目录包：都必须能作为 zip 打开且包含 RemoteDesk.exe
+    std::wstring candidates[2] = { ExeDir() + L"\\RemoteDesk.zip", DownloadsDir() + L"\\RemoteDesk.zip" };
+    for (int i = 0; i < 2; ++i) {
+        std::wstring p = candidates[i];
+        if (GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+        RunLog("checking local zip %s", WideToUtf8(p).c_str());
+        Report(2, L"正在检查本地安装包完整性", L"RemoteDesk.zip");
+        if (!IsZipStructurallyValid(p)) {
+            RunLog("local zip invalid structure: %s", WideToUtf8(p).c_str());
+            continue;
+        }
+        if (manifestOk && !info.sha256.empty()) {
+            std::string sha = Sha256FileHex(p);
+            if (sha != info.sha256) {
+                RunLog("local zip sha mismatch (%s), redownload", sha.c_str());
+                if (i == 1) DeleteFileW(p.c_str()); // 只清自己的下载缓存，不动用户自备文件
+                continue;
+            }
+        }
+        return p;
+    }
+    return {};
 }
 
 static bool ExtractZip(const std::wstring& zipPath, const std::wstring& targetDir) {
@@ -407,14 +548,24 @@ static bool ExtractZip(const std::wstring& zipPath, const std::wstring& targetDi
 }
 
 static void InstallWorker(const std::wstring& targetDir) {
+    g_finished.store(false);
+    RunLog("=== InstallWorker start dir=%s ===", WideToUtf8(targetDir).c_str());
     try {
-        Report(1, L"正在准备安装包", L"RemoteDesk.zip");
-        std::wstring zip = FindLocalZip();
-        if (zip.empty()) zip = DownloadLatestZip();
-        else Report(70, L"检测到本地完整安装包", L"RemoteDesk.zip");
+        Report(1, L"正在准备安装包", L"正在检查云端最新版本…");
+        LatestInfo info;
+        bool manifestOk = FetchLatestInfo(info);
+        std::wstring zip = FindLocalZip(info, manifestOk);
+        if (zip.empty()) {
+            if (!manifestOk) throw std::runtime_error("无法获取云端最新版信息，请检查网络后重试");
+            zip = DownloadLatestZip(info);
+        } else {
+            RunLog("using verified local zip: %s", WideToUtf8(zip).c_str());
+            Report(70, L"本地安装包已校验完整", L"RemoteDesk.zip");
+        }
         Report(72, L"正在释放文件", L"RemoteDesk");
         if (!EnsureDir(targetDir)) throw std::runtime_error("无法创建安装目录，请检查权限或换一个位置");
         if (!ExtractZip(zip, targetDir)) throw std::runtime_error("安装包解压失败，文件可能不完整");
+        RunLog("extract finished to %s", WideToUtf8(targetDir).c_str());
         Report(100, L"安装完成", APP_NAME);
         Sleep(260);
         ReportDone();
@@ -547,9 +698,11 @@ static void InitWebView(HWND hwnd) {
                             std::wstring def = KnownFolder(FOLDERID_LocalAppData) + L"\\Programs\\" + APP_NAME;
                             std::string html = RD_SETUP_HTML;
                             size_t ph = html.find("__DEFAULT_PATH__");
-                            if (ph != std::string::npos) html.replace(ph, 16, JsonEscape(def));
+                            if (ph != std::string::npos) html.replace(ph, 16, JsonEscape(g_uiTestDir.empty() ? def : g_uiTestDir));
                             const wchar_t* cl = GetCommandLineW();
-                            if (wcsstr(cl, L"--preview-progress")) {
+                            if (g_uiTestAuto) {
+                                html += "<script>setTimeout(() => { document.getElementById('btnInstall').click(); }, 900);</script>";
+                            } else if (wcsstr(cl, L"--preview-progress")) {
                                 html += "<script>show('screenProgress');drawProgress(42,'正在下载最新版','RemoteDesk.zip');</script>";
                             } else if (wcsstr(cl, L"--preview-done")) {
                                 html += "<script>show('screenDone');</script>";
@@ -580,12 +733,33 @@ static UINT GetWindowScaleDpi(HWND hwnd) {
 
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_APP_WORKER) {
+        if (lp == 0) {
+            WorkerMsg latest;
+            {
+                std::lock_guard<std::mutex> lk(g_repMtx);
+                latest = g_latestProgress;
+                g_progressQueued = false;
+            }
+            if (!g_finished.load()) {
+                std::string j = "{\"type\":\"progress\",\"percent\":" + std::to_string(latest.percent)
+                    + ",\"stage\":\"" + JsonEscape(latest.stage)
+                    + "\",\"file\":\"" + JsonEscape(latest.file) + "\"}";
+                int n = ++g_progressMsgsSent;
+                if (n <= 5 || n % 20 == 0) RunLog("UI progress msg #%d pct=%.2f hr-post", n, latest.percent);
+                PostJson(j);
+            }
+            return 0;
+        }
         std::unique_ptr<WorkerMsg> m((WorkerMsg*)lp);
         if (m) {
             if (m->done) {
+                RunLog("UI received %s %s", m->error.empty() ? "DONE" : "ERROR", WideToUtf8(m->error).c_str());
                 std::string j = m->error.empty() ? "{\"type\":\"done\"}"
                     : "{\"type\":\"error\",\"message\":\"" + JsonEscape(m->error) + "\"}";
                 PostJson(j);
+                if (g_uiTestAuto) {
+                    SetTimer(hwnd, 1, 1200, nullptr);
+                }
             } else {
                 std::string j = "{\"type\":\"progress\",\"percent\":" + std::to_string(m->percent)
                     + ",\"stage\":\"" + JsonEscape(m->stage)
@@ -601,6 +775,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     switch (msg) {
+    case WM_TIMER:
+        if (wp == 1) { KillTimer(hwnd, 1); PostMessage(hwnd, WM_CLOSE, 0, 0); }
+        return 0;
     case WM_SIZE: {
         RECT rc{}; GetClientRect(hwnd, &rc);
         if (g_controller) g_controller->put_Bounds(rc);
@@ -640,9 +817,18 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nCmdShow) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     const wchar_t* clw = GetCommandLineW();
     bool isTestInstall = wcsstr(clw, L"--test-install=") != nullptr;
+    const wchar_t* uiTestFlag = wcsstr(clw, L"--ui-test-install=");
+    if (uiTestFlag) {
+        g_uiTestAuto = true;
+        const wchar_t* p = uiTestFlag + 18;
+        wchar_t dir[MAX_PATH]{};
+        int i = 0;
+        while (*p && *p != L' ' && *p != L'"' && i < MAX_PATH - 1) dir[i++] = *p++;
+        g_uiTestDir = dir;
+    }
     bool isPreview = wcsstr(clw, L"--preview-progress") != nullptr || wcsstr(clw, L"--preview-done") != nullptr;
     // 正常双击安装：需要管理员权限时自动以管理员身份重新启动（预览/指定目录自检不强制提权）
-    if (!IsUserAnAdmin() && !isTestInstall && !isPreview) {
+    if (!IsUserAnAdmin() && !isTestInstall && !isPreview && !g_uiTestAuto) {
         wchar_t exe[MAX_PATH]{};
         GetModuleFileNameW(nullptr, exe, MAX_PATH);
         SHELLEXECUTEINFOW sei{};
