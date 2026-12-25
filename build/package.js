@@ -20,7 +20,7 @@ const CLOUD_SW = path.join(ROOT, 'cloud', 'software');
 const ZIP_PATH = path.join(CLOUD_SW, 'RemoteDesk.zip');
 const MANIFEST = path.join(CLOUD_SW, 'manifest.json');
 const APP_NAME = 'RemoteDesk';
-const VERSION = '0.0.6';
+const VERSION = '0.0.7';
 const UNINSTALL_EXE = path.join(ROOT, 'uninstall', 'Uninstall.exe');
 const UNINSTALL_CPP = path.join(ROOT, 'uninstall', 'uninstall.cpp');
 const RCEDIT_BIN = process.env.RCEDIT_BIN || 'E:\\workbuddy数据\\2026-10-28-22-44-26\\desktop-app\\node_modules\\electron-winstaller\\vendor\\rcedit.exe';
@@ -101,7 +101,7 @@ function main() {
     version: VERSION,
     private: true,
   }, null, 2), 'utf8');
-  for (const f of ['main.js', 'preload.js', 'downloader.js', 'win32_agent.py', 'rd_agent.exe', 'icon.png', 'icon.ico']) {
+  for (const f of ['main.js', 'preload.js', 'downloader.js', 'lanhub.js', 'win32_agent.py', 'rd_agent.exe', 'icon.png', 'icon.ico']) {
     fs.copyFileSync(path.join(ROOT, 'client', f), path.join(appDir, f));
   }
   copyDir(path.join(ROOT, 'client', 'renderer'), path.join(appDir, 'renderer'));
