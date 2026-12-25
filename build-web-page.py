@@ -103,7 +103,7 @@ APP_HOME_HTML = (
         '</div>'
         '<div class="m-upd-status" id="mUpdStatus">数据来自 SoftHub 平台 API，启动后自动同步</div>'
       '</div>'
-      '<div class="m-home-foot">RemoteDesk · MITNC-1.0</div>'
+      '<div class="m-home-foot">RemoteDesk · MITNC-1.1</div>'
     '</div>'
     '</section>'
 )
