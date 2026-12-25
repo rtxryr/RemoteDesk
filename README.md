@@ -154,7 +154,7 @@ python android/build-apk.py
 ## Release 下载与安装提示
 
 - **Windows 安装器（推荐）**：下载 Release 中的 `RemoteDesk-SETUP.exe` 运行即可自动下载并安装最新版（或从 SoftHub 商店页一键安装）。首次运行若出现蓝色「Windows 已保护你的电脑」（SmartScreen）提示，点击「查看详情」→「仍要运行」即可。
-- **Windows 便携版**：下载 Release 中的 `RemoteDesk-0.0.7.zip`（v0.0.7），完整解压后运行 `RemoteDesk.exe`。本版已内置原生代理 `rd_agent.exe`（无需安装 Python）与 `Uninstall.exe`（卸载程序）。首次使用局域网直连时如遇 Windows 防火墙弹窗，请允许「专用网络」访问（TCP 45817、UDP 45818）。
+- **Windows 便携版**：下载 Release 中的 `RemoteDesk-beta.0.0.7.zip`（beta.0.0.7），完整解压后运行 `RemoteDesk.exe`。本版已内置原生代理 `rd_agent.exe`（无需安装 Python）与 `Uninstall.exe`（卸载程序）。首次使用局域网直连时如遇 Windows 防火墙弹窗，请允许「专用网络」访问（TCP 45817、UDP 45818）。
 - **Android APK**：下载 `RemoteDesk-0.0.4.apk`，支持 **Android 10（API 29）及以上**。**更新时请直接覆盖安装（不要先卸载旧 APK）**，同一 keystore 签名可平滑覆盖并保留本机 `deviceId` 与永久配对列表；卸载重装会导致 WebView `localStorage` 清空、重新生成 `deviceId`，旧永久配对记录会失效需重新配对。
 - 卸载：打开软件安装目录（如 `D:\RemoteDesk`），双击 `Uninstall.exe` 并在确认弹窗点「是」即可完整卸载（不影响安装器 `RemoteDesk SETUP.exe`）；也可在 Windows「设置 → 应用」中找到 RemoteDesk 卸载。
 
@@ -166,9 +166,9 @@ python android/build-apk.py
 
 ## License
 
-本项目自 v0.0.7 起采用 **MITNC-1.1** 许可证（全称 **MIT + No Capture License (MITNC-1.1)**，SPDX 标识 `LicenseRef-MITNC-1.1`），完整法律条文以仓库根目录 [LICENSE](./LICENSE) 原文为准。许可证文本取自上游 [the-shop/mitnc](https://github.com/the-shop/mitnc) `v1.1`，仅将版权声明替换为本项目版权方。
+本项目自 beta.0.0.7 起采用 **MITNC-1.1** 许可证（全称 **MIT + No Capture License (MITNC-1.1)**，SPDX 标识 `LicenseRef-MITNC-1.1`），完整法律条文以仓库根目录 [LICENSE](./LICENSE) 原文为准。许可证文本取自上游 [the-shop/mitnc](https://github.com/the-shop/mitnc) `v1.1`，仅将版权声明替换为本项目版权方。
 
-> 说明：`MITNC-1.1` 是按行为定义的源码可用（Source-Available）许可证，并非 OSI 开源许可证（GitHub 将其识别为 `Other`）。按上游规则，此前已按 `MITNC-1.0` 发布的 v0.0.6 及更早版本副本仍按其发布时的 `MITNC-1.0` 授权（其条文冻结于上游 [`versions/MITNC-1.0/LICENSE`](https://github.com/the-shop/mitnc/blob/v1.1/versions/MITNC-1.0/LICENSE)）；自 v0.0.7 起的版本适用 `MITNC-1.1`。
+> 说明：`MITNC-1.1` 是按行为定义的源码可用（Source-Available）许可证，并非 OSI 开源许可证（GitHub 将其识别为 `Other`）。按上游规则，此前已按 `MITNC-1.0` 发布的 v0.0.6 及更早版本副本仍按其发布时的 `MITNC-1.0` 授权（其条文冻结于上游 [`versions/MITNC-1.0/LICENSE`](https://github.com/the-shop/mitnc/blob/v1.1/versions/MITNC-1.0/LICENSE)）；自 beta.0.0.7 起的版本适用 `MITNC-1.1`。
 
 根据 `LICENSE` 原文，其核心要点为（中文仅为帮助理解的摘要，不替代英文原文）：
 
@@ -183,6 +183,6 @@ python android/build-apk.py
 
 ## 更新记录
 
-- **v0.0.7**：新增多线路联机与无感切换（云端主线路 + 云端备用线路 + 局域网直连 TCP / WebRTC，后台探测延迟、预热画面并自动切换最低延迟线路，任意时刻至少保留 2 条连接、断线立即接管）；画质门控（高清及以上档位需实测条件达标，自动模式在未达标或未评估时回落流畅）；修复高 DPI/多屏坐标错位、画面黑边点击偏移、手机端延迟显示恒为约 1ms、双指缩放无效、重复 DOM id、模式选择未持久化、多项设置不生效、云端信令串扰与 `sid` 丢失、画质定时器叠加、手机端重连风暴、永久监听竞态、采集组件崩溃后画面冻结、失焦按键/鼠标粘滞等问题；更新 `cloud/server.js`（v1.1.0，保留 `sid`）；许可证升级至 **MITNC-1.1**（MIT + No Capture License，`LicenseRef-MITNC-1.1`，由按名称排除改为按行为排除；v0.0.6 及更早版本仍按 MITNC-1.0），打包脚本同步携带项目 `LICENSE` 并更新 exe 版权字段。
+- **beta.0.0.7**：新增多线路联机与无感切换（云端主线路 + 云端备用线路 + 局域网直连 TCP / WebRTC，后台探测延迟、预热画面并自动切换最低延迟线路，任意时刻至少保留 2 条连接、断线立即接管）；画质门控（高清及以上档位需实测条件达标，自动模式在未达标或未评估时回落流畅）；修复高 DPI/多屏坐标错位、画面黑边点击偏移、手机端延迟显示恒为约 1ms、双指缩放无效、重复 DOM id、模式选择未持久化、多项设置不生效、云端信令串扰与 `sid` 丢失、画质定时器叠加、手机端重连风暴、永久监听竞态、采集组件崩溃后画面冻结、失焦按键/鼠标粘滞等问题；更新 `cloud/server.js`（v1.1.0，保留 `sid`）；许可证升级至 **MITNC-1.1**（MIT + No Capture License，`LicenseRef-MITNC-1.1`，由按名称排除改为按行为排除；v0.0.6 及更早版本仍按 MITNC-1.0），打包脚本同步携带项目 `LICENSE` 并更新 exe 版权字段。
 - **v0.0.6**：紧急修复双击后进程在跑但主窗口不显示的问题（`main.js` 重复注册 `rd:cloud:abort` handler 抛异常导致 `createWindow()` 未执行）；新增单实例锁（重复双击只唤起已有窗口）与 4 秒窗口兜底显示。
 - **v0.0.5**：信令会话隔离、ICE 候选排队补发、offer 自动补发、主进程真实中断长轮询、公共 TURN 兜底；悬浮状态圆标仅在远程受控时显示，根目录附 `Uninstall.exe`。
