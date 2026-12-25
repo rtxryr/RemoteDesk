@@ -583,6 +583,7 @@ async function handle(req, res) {
       from,
       type: String(body.type || '').slice(0, 32),
       data: body.data === undefined ? null : body.data,
+      sid: String(body.sid || '').slice(0, 64),
       ts: Date.now(),
     });
     return send(res, 200, { ok: true, to });

@@ -1,6 +1,6 @@
 {
   "name": "remote-desk-match-cloud",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "RemoteDesk 配对码与 WebRTC 信令云服务",
   "main": "server.js",
