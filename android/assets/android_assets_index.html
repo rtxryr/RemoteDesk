@@ -1,0 +1,2350 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d12">
+<title>RemoteDesk 网页版 · 远程桌面直连</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#0c0c0c;color:#f4f4f4;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+button,input,select{font:inherit;color:inherit}
+button{border:0;background:none;cursor:pointer}
+[hidden]{display:none!important}
+:root{
+  color-scheme: dark;
+  --bg: #1b1b1b;
+  --card: #262626;
+  --card-2: #2c2c2c;
+  --line: #3a3a3a;
+  --ink: #f4f4f4;
+  --sub: #a8a8a8;
+  --green: #16c98d;
+  --yellow: #f5b83d;
+  --red: #ff5b5b;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+#mobileRoot *{ box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+#mobileRoot,#mobileRoot{ height: 100%; margin: 0; overflow: hidden; background: #0c0c0c; color: var(--ink); font-family: var(--font); }
+#mobileRoot button,#mobileRoot input{ font: inherit; color: inherit; }
+#mobileRoot button{ border: 0; background: none; cursor: pointer; }
+#mobileRoot svg{ width: 24px; height: 24px; flex: none; }
+#mobileRoot [hidden]{ display: none !important; }
+#mobileRoot .app{ position: fixed; inset: 0; overflow: hidden; }
+#mobileRoot .viewport{ position: absolute; inset: 0; background: #0b0d12; }
+#mobileRoot .viewport video{ width: 100%; height: 100%; object-fit: contain; display: block; }
+#mobileRoot .touch-layer{ position: absolute; inset: 0; touch-action: none; }
+#mobileRoot .pair-screen{
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(900px 500px at 50% -10%, rgba(22,201,141,.14), transparent), var(--bg);
+  padding: 22px;
+}
+#mobileRoot .pair-card{
+  width: min(380px, 100%); display: flex; flex-direction: column; align-items: center; gap: 14px;
+  padding: 30px 24px; border-radius: 32px; corner-shape: squircle;
+  background: var(--card); border: 1px solid rgba(255,255,255,.08);
+  box-shadow: 0 22px 60px rgba(0,0,0,.4);
+}
+#mobileRoot .pair-logo{ width: 76px; height: 76px; display: grid; place-items: center; border-radius: 24px; corner-shape: squircle; background: rgba(22,201,141,.12); color: #fff; }
+#mobileRoot .pair-logo svg{ width: 52px; height: 52px; }
+#mobileRoot .pair-card h1{ margin: 0; font-size: 24px; letter-spacing: -.4px; }
+#mobileRoot .pair-desc{ margin: 0; font-size: 13px; color: var(--sub); text-align: center; line-height: 1.6; }
+#mobileRoot .code-input{
+  width: 100%; padding: 15px; text-align: center; font-size: 34px; font-weight: 800; letter-spacing: 12px;
+  padding-left: 24px; text-transform: uppercase; border-radius: 18px; corner-shape: squircle;
+  background: #1c1c1c; border: 1px solid var(--line); outline: none; font-family: ui-monospace, Consolas, monospace;
+}
+#mobileRoot .code-input:focus{ border-color: var(--green); box-shadow: 0 0 0 3px rgba(22,201,141,.16); }
+#mobileRoot .primary-btn{
+  width: 100%; padding: 14px; border-radius: 16px; corner-shape: squircle;
+  background: var(--green); color: #062219; font-size: 15px; font-weight: 800;
+}
+#mobileRoot .primary-btn:disabled{ opacity: .5; }
+#mobileRoot .pair-hint{ font-size: 11px; color: #7b7b7b; text-align: center; line-height: 1.6; }
+#mobileRoot .recent-block{ width: 100%; border-top: 1px solid var(--line); padding-top: 12px; }
+#mobileRoot .recent-title{ font-size: 12px; color: var(--sub); margin-bottom: 8px; }
+#mobileRoot .recent-list{ display: flex; flex-direction: column; gap: 6px; }
+#mobileRoot .recent-item{ display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; background: #1e1e1e; border-radius: 12px; corner-shape: squircle; font-size: 13px; }
+#mobileRoot .rail{
+  position: absolute; right: 0; top: 50%; transform: translateY(-50%); z-index: 30;
+  display: flex; flex-direction: column; gap: 10px; padding: 12px 6px;
+  border-radius: 20px 0 0 20px; corner-shape: squircle;
+  background: rgba(28,28,28,.66); backdrop-filter: blur(18px);
+  border: 1px solid rgba(255,255,255,.08); border-right: 0;
+}
+#mobileRoot .rail-btn{ width: 58px; padding: 9px 2px; display: flex; flex-direction: column; align-items: center; gap: 4px; color: #cfcfcf; font-size: 11px; font-weight: 600; border-radius: 14px; corner-shape: squircle; }
+#mobileRoot .rail-btn svg{ width: 22px; height: 22px; }
+#mobileRoot .rail-btn.active{ color: var(--green); background: rgba(255,255,255,.08); }
+#mobileRoot .sheet{
+  position: absolute; z-index: 25; background: var(--bg);
+  border: 1px solid rgba(255,255,255,.08); box-shadow: 0 24px 70px rgba(0,0,0,.55);
+  display: flex; flex-direction: column;
+}
+#mobileRoot .action-sheet{
+  left: 8px; right: 68px; bottom: 8px; gap: 16px;
+  padding: 24px 22px calc(22px + env(safe-area-inset-bottom));
+  border-radius: 36px; corner-shape: squircle;
+}
+#mobileRoot .device-head{ display: flex; flex-direction: column; gap: 12px; padding: 0 4px; }
+#mobileRoot .device-name-row{ display: flex; align-items: center; gap: 10px; min-width: 0; }
+#mobileRoot .device-icon{ width: 30px; height: 30px; position: relative; }
+#mobileRoot .device-name-row > span:nth-child(2){ font-size: clamp(19px, 5vw, 26px); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.3px; }
+#mobileRoot .online-dot{ width: 9px; height: 9px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(22,201,141,.2); flex: none; }
+#mobileRoot .latency-row{ display: flex; align-items: center; gap: 11px; font-size: clamp(16px, 4vw, 20px); color: #e2e2e2; }
+#mobileRoot .latency-row b{ font-weight: 500; }
+#mobileRoot .signal-bars{ display: inline-flex; align-items: flex-end; gap: 3px; height: 22px; flex: none; }
+#mobileRoot .signal-bars i{ display: block; width: 3px; border-radius: 2px; background: var(--green); transition: background .2s, opacity .2s; }
+#mobileRoot .signal-bars i:nth-child(1){ height: 8px; }
+#mobileRoot .signal-bars i:nth-child(2){ height: 14px; }
+#mobileRoot .signal-bars i:nth-child(3){ height: 21px; }
+#mobileRoot .signal-bars[data-level="3"] i{ background: var(--green); }
+#mobileRoot .signal-bars[data-level="2"] i:nth-child(3){ opacity: .18; }
+#mobileRoot .signal-bars[data-level="2"] i:nth-child(1),#mobileRoot .signal-bars[data-level="2"] i:nth-child(2){ background: var(--yellow); }
+#mobileRoot .signal-bars[data-level="1"] i:nth-child(2),#mobileRoot .signal-bars[data-level="1"] i:nth-child(3){ opacity: .18; }
+#mobileRoot .signal-bars[data-level="1"] i:nth-child(1){ background: var(--red); }
+#mobileRoot .signal-bars[data-level="0"] i{ opacity: .2; background: var(--red); }
+#mobileRoot .menu-card{ background: var(--card); border-radius: 26px; corner-shape: squircle; overflow: hidden; }
+#mobileRoot .menu-row{
+  width: 100%; display: flex; align-items: center; gap: 15px; padding: 18px 20px;
+  font-size: clamp(18px, 4.4vw, 22px); color: var(--ink); text-align: left; position: relative;
+}
+#mobileRoot .menu-row + .menu-row::before{ content: ''; position: absolute; left: 20px; right: 20px; top: 0; height: 1px; background: var(--line); }
+#mobileRoot .menu-row svg{ width: 28px; height: 28px; }
+#mobileRoot .menu-row:active{ background: rgba(255,255,255,.05); }
+#mobileRoot .end-btn{
+  width: 100%; padding: 17px; border-radius: 999px; corner-shape: round;
+  background: #242424; border: 1px solid #4d3538; color: var(--red);
+  font-size: clamp(17px, 4.2vw, 21px); font-weight: 500;
+}
+#mobileRoot .end-btn:active{ background: #332428; }
+#mobileRoot .sub-sheet{
+  right: 68px; top: 12px; bottom: 12px; width: min(330px, calc(100% - 80px));
+  border-radius: 28px; corner-shape: squircle; padding: 16px 16px 20px;
+  overflow-y: auto; gap: 14px;
+}
+#mobileRoot .sub-head{ display: flex; align-items: center; height: 40px; }
+#mobileRoot .back-inline{ display: inline-flex; align-items: center; gap: 4px; font-size: 19px; font-weight: 600; padding: 4px 6px 4px 0; }
+#mobileRoot .back-inline svg{ width: 26px; height: 26px; }
+#mobileRoot .quality-list{ display: flex; flex-direction: column; gap: 4px; }
+#mobileRoot .quality-item{
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 14px 12px; border-radius: 15px; corner-shape: squircle;
+  background: var(--card); text-align: left; min-height: 58px;
+}
+#mobileRoot .q-main{ display: flex; flex-direction: column; gap: 4px; }
+#mobileRoot .q-main span{ font-size: 17px; font-weight: 500; }
+#mobileRoot .q-main small{ font-size: 11px; color: #8c8c8c; line-height: 1.45; }
+#mobileRoot .q-check{ width: 18px; height: 18px; flex: none; }
+#mobileRoot .quality-item.selected .q-check{
+  background: no-repeat center/18px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2316c98d' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l4.5 4.5L19 7'/%3E%3C/svg%3E");
+}
+#mobileRoot .quality-item.selected .q-main span{ color: var(--green); }
+#mobileRoot .setting-group{ display: flex; flex-direction: column; gap: 9px; padding: 12px; border-radius: 20px; corner-shape: squircle; background: var(--card); }
+#mobileRoot .setting-label{ font-size: 15px; color: #e4e4e4; font-weight: 500; }
+#mobileRoot .setting-empty,#mobileRoot .setting-sub{ font-size: 12px; color: #8b8b8b; line-height: 1.55; }
+#mobileRoot .display-list{ display: flex; flex-direction: column; gap: 6px; }
+#mobileRoot .display-item{ display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; background: #1d1d1d; border-radius: 12px; corner-shape: squircle; font-size: 13px; }
+#mobileRoot .display-item.active{ border: 1px solid rgba(22,201,141,.6); color: var(--green); }
+#mobileRoot .setting-toggle-row{ display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#mobileRoot .setting-name{ font-size: 14px; margin-bottom: 3px; }
+#mobileRoot .switch{ width: 50px; height: 29px; border-radius: 999px; corner-shape: round; background: #4a4a4a; padding: 3px; flex: none; transition: background .2s; }
+#mobileRoot .switch span{ display: block; width: 23px; height: 23px; border-radius: 50%; background: #fff; transition: transform .2s; }
+#mobileRoot .switch.on{ background: var(--green); }
+#mobileRoot .switch.on span{ transform: translateX(21px); }
+#mobileRoot .tutorial-entry{ width: 100%; padding: 12px; border-radius: 14px; corner-shape: squircle; background: #1d1d1d; font-size: 14px; text-align: center; }
+#mobileRoot .window-list{ display: flex; flex-direction: column; gap: 6px; }
+#mobileRoot .window-item{ width: 100%; text-align: left; padding: 11px 12px; background: var(--card-2); border-radius: 12px; corner-shape: squircle; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#mobileRoot .tutorial-overlay{
+  position: absolute; inset: 0; z-index: 45; display: flex; flex-direction: column;
+  padding: 22px 18px calc(22px + env(safe-area-inset-bottom));
+  background: var(--bg);
+}
+#mobileRoot .tutorial-close{ position: absolute; right: 10px; top: 8px; width: 38px; height: 38px; border-radius: 50%; corner-shape: round; background: var(--card); font-size: 24px; color: #ddd; }
+#mobileRoot .tutorial-tabs{ display: flex; justify-content: center; gap: 6px; margin-bottom: 18px; }
+#mobileRoot .t-tab{ padding: 8px 14px; border-radius: 999px; corner-shape: round; background: var(--card); font-size: 13px; color: var(--sub); }
+#mobileRoot .t-tab.active{ background: #343434; color: #fff; }
+#mobileRoot .tutorial-body{ flex: 1; display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; align-content: center; }
+#mobileRoot .t-card{ display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 18px 10px; text-align: center; background: rgba(255,255,255,.03); border-radius: 20px; corner-shape: squircle; }
+#mobileRoot .t-illustration{ width: 92px; height: 92px; display: grid; place-items: center; }
+#mobileRoot .t-illustration svg{ width: 88px; height: 88px; }
+#mobileRoot .t-title{ font-size: 17px; font-weight: 700; }
+#mobileRoot .t-sub{ font-size: 12px; color: var(--sub); line-height: 1.5; }
+#mobileRoot .tutorial-nav{ display: flex; justify-content: center; padding-top: 12px; }
+#mobileRoot .tutorial-nav button{ padding: 11px 22px; border-radius: 999px; corner-shape: round; background: var(--card); font-size: 14px; }
+#mobileRoot .tutorial-nav button:disabled{ opacity: .35; }
+#mobileRoot .keyboard-panel{
+  position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 40;
+  padding: 12px 10px calc(10px + env(safe-area-inset-bottom));
+  border-radius: 26px; corner-shape: squircle;
+  background: rgba(34,34,34,.98); backdrop-filter: blur(18px);
+  border: 1px solid rgba(255,255,255,.08);
+}
+#mobileRoot .kb-head{ display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+#mobileRoot .kb-tabs{ display: flex; gap: 14px; }
+#mobileRoot .kb-tab{ font-size: 14px; color: #9a9a9a; padding: 4px 2px; }
+#mobileRoot .kb-tab.active{ color: #fff; font-weight: 700; }
+#mobileRoot .kb-close{ width: 28px; height: 28px; border-radius: 50%; corner-shape: round; background: #333; font-size: 19px; color: #ccc; }
+#mobileRoot .kb-mod-row{ display: flex; gap: 6px; margin-bottom: 8px; overflow-x: auto; }
+#mobileRoot .combo-toggle{ display: inline-flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 10px; corner-shape: squircle; background: #2c2c2c; font-size: 12px; white-space: nowrap; }
+#mobileRoot .combo-dot{ width: 14px; height: 14px; border-radius: 50%; corner-shape: round; background: #1a1a1a; border: 1px solid #666; }
+#mobileRoot .combo-toggle.on .combo-dot{ background: var(--green); border-color: var(--green); }
+#mobileRoot .mod-key{ padding: 8px 11px; border-radius: 10px; corner-shape: squircle; background: #2c2c2c; font-size: 12px; white-space: nowrap; }
+#mobileRoot .mod-key.latched{ background: var(--green); color: #062219; font-weight: 700; }
+#mobileRoot .kb-body{ display: flex; flex-direction: column; gap: 6px; }
+#mobileRoot .kb-row{ display: flex; gap: 5px; }
+#mobileRoot .kb-key{
+  flex: 1; min-width: 0; padding: 10px 2px; border-radius: 9px; corner-shape: squircle;
+  background: #2c2c2c; font-size: 12px; font-weight: 500; text-align: center;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#mobileRoot .kb-key:active,#mobileRoot .kb-key.pressed{ background: #444; }
+#mobileRoot .kb-key.wide{ flex: 1.5; }
+#mobileRoot .kb-shortcuts{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+#mobileRoot .shortcut-key{ display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 16px 4px; border-radius: 13px; corner-shape: squircle; background: #2c2c2c; }
+#mobileRoot .shortcut-key b{ font-size: 13px; font-weight: 600; }
+#mobileRoot .shortcut-key span{ font-size: 11px; color: #969696; }
+#mobileRoot .kb-os-trigger{ margin-top: 8px; width: 100%; padding: 8px; border-radius: 10px; corner-shape: squircle; background: #262626; font-size: 12px; color: var(--green); }
+#mobileRoot .os-input{ position: absolute; opacity: 0; width: 1px; height: 1px; left: -9999px; }
+#mobileRoot .mouse-widget{
+  position: absolute; right: 74px; bottom: 24px; z-index: 35;
+  width: 138px; height: 190px; display: grid; place-items: center;
+}
+#mobileRoot .mouse-body{
+  position: relative; width: 126px; height: 182px;
+  border-radius: 63px; corner-shape: round;
+  background: rgba(246,246,246,.94); border: 1px solid rgba(0,0,0,.12);
+  box-shadow: 0 16px 40px rgba(0,0,0,.35);
+  touch-action: none; display: flex; flex-direction: column; align-items: center;
+  overflow: hidden;
+}
+#mobileRoot .wheel-up,#mobileRoot .wheel-down{
+  position: absolute; left: 50%; transform: translateX(-50%); width: 34px; height: 76px;
+  background: var(--green); display: grid; place-items: center; z-index: 2;
+}
+#mobileRoot .wheel-up{ top: 8px; border-radius: 17px; corner-shape: round; }
+#mobileRoot .wheel-down{ top: 88px; border-radius: 17px; corner-shape: round; }
+#mobileRoot .wheel-up svg,#mobileRoot .wheel-down svg{ width: 18px; height: 13px; color: #fff; }
+#mobileRoot .mouse-divider{ position: absolute; left: 0; right: 0; top: 91px; height: 1px; background: rgba(0,0,0,.14); z-index: 1; }
+#mobileRoot .mouse-dots{ position: absolute; top: 112px; display: grid; grid-template-columns: repeat(3, 10px); gap: 10px; }
+#mobileRoot .mouse-dots i{ width: 10px; height: 10px; border-radius: 50%; background: #c8c8c8; }
+#mobileRoot .toast{
+  position: absolute; left: 50%; top: 18px; transform: translateX(-50%); z-index: 60;
+  padding: 10px 16px; border-radius: 14px; corner-shape: squircle;
+  background: rgba(20,20,20,.92); color: #fff; font-size: 12px; white-space: nowrap;
+  max-width: 90vw; overflow: hidden; text-overflow: ellipsis;
+}
+#mobileRoot .toast.error{ background: var(--red); }
+@media (min-width: 680px) and (max-height: 560px){#mobileRoot .action-sheet{ left: auto; right: 66px; top: 12px; bottom: 12px; width: 290px; padding: 18px 16px; border-radius: 26px; corner-shape: squircle; gap: 12px; }
+#mobileRoot .device-name-row > span:nth-child(2){ font-size: 18px; }
+#mobileRoot .latency-row{ font-size: 15px; }
+#mobileRoot .menu-row{ padding: 12px 14px; font-size: 16px; gap: 12px; }
+#mobileRoot .menu-row svg{ width: 22px; height: 22px; }
+#mobileRoot .end-btn{ padding: 12px; font-size: 16px; }
+#mobileRoot .sub-sheet{ top: 12px; bottom: 12px; right: 66px; width: 290px; }
+#mobileRoot .mouse-widget{ right: 74px; bottom: 14px; transform: scale(.82); transform-origin: bottom right; }
+#mobileRoot .keyboard-panel{ left: 8px; right: 66px; bottom: 8px; }}
+
+#mobileRoot .m-pair-links{display:flex;align-items:center;justify-content:center;gap:10px;font-size:12px;color:#9a9a9a;margin-top:2px}
+#mobileRoot .m-pair-links a,#mobileRoot .m-pair-links button{color:#8fd8bd;font-size:12px;text-decoration:none;padding:4px 6px;border-radius:8px}
+#mobileRoot .m-pair-links a:hover,#mobileRoot .m-pair-links button:hover{background:rgba(255,255,255,.06)}
+#mobileRoot .m-sep{color:#555}
+#mobileRoot .m-update-box{display:flex;align-items:center;justify-content:center;gap:10px;font-size:11.5px;color:#8b8b8b}
+#mobileRoot .m-upd-btn{padding:5px 12px;border-radius:99px;corner-shape:round;background:rgba(22,201,141,.12);color:#4fe0a8;font-size:11.5px;font-weight:600}
+#mobileRoot .m-upd-ver{font-size:11px;color:#7f7f7f}
+#mobileRoot .m-upd-mask{position:fixed;inset:0;z-index:85;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(0,0,0,.6);backdrop-filter:blur(8px)}
+#mobileRoot .m-upd-card{width:min(340px,100%);padding:24px 22px 20px;border-radius:28px;corner-shape:squircle;background:#262626;border:1px solid rgba(255,255,255,.1);box-shadow:0 24px 70px rgba(0,0,0,.5)}
+#mobileRoot .m-upd-card h3{margin:0 0 10px;font-size:19px;font-weight:700}
+#mobileRoot .m-upd-card p{margin:0;font-size:13px;line-height:1.7;color:#b5b5b5}
+#mobileRoot .m-upd-acts{display:flex;gap:10px;margin-top:22px}
+#mobileRoot .m-upd-later{flex:1;padding:12px;border-radius:14px;corner-shape:squircle;background:#333;color:#ddd;font-size:14px;font-weight:600}
+#mobileRoot .m-upd-now{flex:1.3;padding:12px;border-radius:14px;corner-shape:squircle;background:#16c98d;color:#062219;font-size:14px;font-weight:800}
+
+
+#mobileRoot,#mobileRoot{background:#0d1524}
+#mobileRoot .m-app-home{position:absolute;inset:0;background:radial-gradient(circle at 18% 0%,rgba(77,130,255,.2),transparent 42%),#0d1524;color:#edf2ff;display:flex;flex-direction:column}
+#mobileRoot .m-app-home[hidden]{display:none!important}
+#mobileRoot .m-home-scroll{flex:1;overflow-y:auto;padding:calc(18px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px;-webkit-overflow-scrolling:touch}
+#mobileRoot .m-appbar{display:flex;align-items:center;gap:12px;padding:2px 2px 4px}
+#mobileRoot .m-app-icon{width:44px;height:44px;border-radius:13px;corner-shape:squircle;box-shadow:0 8px 22px rgba(0,0,0,.35)}
+#mobileRoot .m-app-titles{flex:1;min-width:0}
+#mobileRoot .m-app-name{font-size:20px;font-weight:700;letter-spacing:.2px;color:#f5f8ff}
+#mobileRoot .m-app-tag{font-size:11.5px;color:#8fa0bf;margin-top:2px}
+#mobileRoot .m-ver-pill{font-size:11px;color:#9cc0ff;background:rgba(77,130,255,.16);border:1px solid rgba(77,130,255,.32);padding:4px 10px;border-radius:999px;corner-shape:round}
+#mobileRoot .m-card{background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.09);border-radius:20px;corner-shape:squircle;padding:18px 16px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+#mobileRoot .m-connect-card{background:linear-gradient(145deg,rgba(77,130,255,.16),rgba(255,255,255,.04));border-color:rgba(77,130,255,.24)}
+#mobileRoot .m-card-eyebrow{display:flex;align-items:center;gap:7px;font-size:11.5px;color:#8fb5ff;font-weight:600;letter-spacing:.4px}
+#mobileRoot .m-dot-live{width:6px;height:6px;border-radius:50%;background:#16c98d}
+#mobileRoot .m-card-title{font-size:19px;font-weight:700;margin-top:8px;color:#f5f8ff}
+#mobileRoot .m-card-sub{font-size:12.5px;color:#9aa8c4;margin:5px 0 14px;line-height:1.5}
+#mobileRoot .m-code-input{width:100%;height:60px;border-radius:15px;corner-shape:squircle;background:rgba(7,12,22,.65);border:1.5px solid rgba(255,255,255,.13);color:#ffffff;font-size:28px;font-weight:700;text-align:center;letter-spacing:14px;padding-left:14px;outline:none;margin:0 0 12px;text-transform:uppercase}
+#mobileRoot .m-code-input:focus{border-color:#4d82ff;box-shadow:0 0 0 3px rgba(77,130,255,.18)}
+#mobileRoot .m-connect-btn{width:100%;height:50px;border-radius:15px;corner-shape:squircle;background:linear-gradient(180deg,#5b8cff,#3b6be0);color:#fff;font-size:16px;font-weight:600;letter-spacing:1px;box-shadow:0 10px 24px -10px rgba(77,130,255,.85)}
+#mobileRoot .m-connect-btn:disabled{opacity:.6}
+#mobileRoot .m-sec-tip{margin-top:12px;text-align:center;font-size:11px;color:#7f90b0}
+#mobileRoot .m-card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+#mobileRoot .m-card-h{font-size:14.5px;font-weight:700;color:#eef3ff}
+#mobileRoot .m-count-badge{font-size:11px;min-width:22px;text-align:center;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.08);color:#b9c8e8}
+#mobileRoot .m-dev-empty{font-size:12.5px;color:#8fa0bf;line-height:1.7;text-align:center;padding:14px 6px;background:rgba(255,255,255,.025);border-radius:13px}
+#mobileRoot .m-dev-empty small{font-size:11px;color:#697998}
+#mobileRoot .m-recent-block{margin:0}
+#mobileRoot .recent-list{display:flex;flex-direction:column;gap:9px}
+#mobileRoot .m-dev-item{display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.08);border-radius:14px;corner-shape:squircle;padding:4px 6px 4px 0}
+#mobileRoot .m-dev-item .recent-item{flex:1;min-width:0;text-align:left;padding:9px 10px 9px 12px;background:transparent;border:0;display:flex;flex-direction:column;gap:3px;align-items:flex-start}
+#mobileRoot .m-dev-name{font-size:14px;font-weight:600;color:#f0f5ff;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mobileRoot .m-dev-sub{font-size:11px;color:#6fc9ff}
+#mobileRoot .m-dev-del{width:32px;height:32px;border-radius:10px;color:#8fa0bf;font-size:18px;background:rgba(255,255,255,.04);flex:none}
+#mobileRoot .m-ghost-btn{font-size:12px;color:#9cc0ff;padding:5px 11px;border-radius:10px;background:rgba(77,130,255,.13);border:1px solid rgba(77,130,255,.24)}
+#mobileRoot .m-info-rows{display:flex;flex-direction:column;gap:9px}
+#mobileRoot .m-info-row{display:flex;align-items:center;font-size:12px;color:#9aa8c4}
+#mobileRoot .m-info-row span{flex:1}
+#mobileRoot .m-info-row b{font-size:12.5px;color:#eef3ff;font-weight:600;margin-right:6px}
+#mobileRoot .m-info-row small{font-size:11px;color:#6f809f;min-width:52px;text-align:right}
+#mobileRoot .m-upd-status{margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,.07);font-size:11px;color:#7f90b0}
+#mobileRoot .m-home-foot{text-align:center;font-size:10.5px;color:#5b6a88;margin-top:2px}
+#mobileRoot .m-upd-mask{position:fixed;inset:0;background:rgba(4,8,16,.68);backdrop-filter:blur(6px);z-index:90;display:flex;align-items:center;justify-content:center;padding:24px}
+#mobileRoot .m-upd-card{width:100%;max-width:330px;background:#172136;border:1px solid rgba(255,255,255,.12);border-radius:22px;corner-shape:squircle;padding:22px 20px;box-shadow:0 24px 60px rgba(0,0,0,.5)}
+#mobileRoot .m-upd-card h3{margin:0 0 10px;font-size:17px;color:#f5f8ff}
+#mobileRoot .m-upd-card p{margin:0;font-size:13px;color:#b6c3dd;line-height:1.6}
+#mobileRoot .m-upd-acts{display:flex;gap:10px;margin-top:20px}
+#mobileRoot .m-upd-later{flex:1;height:42px;border-radius:12px;background:rgba(255,255,255,.07);color:#c7d2e8;font-size:13.5px}
+#mobileRoot .m-upd-now{flex:1;height:42px;border-radius:12px;background:#4d82ff;color:#fff;font-size:13.5px;font-weight:600}
+
+
+.d-wrap{--dbg:#0d111a;--dcard:#151b28;--dline:rgba(255,255,255,.09);--dink:#edf2ff;--dsub:#8f9db8;--dblue:#4d7cff;--dgreen:#43d8a0;position:fixed;inset:0;display:flex;flex-direction:column;background:var(--dbg);color:var(--dink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.d-wrap svg{width:18px;height:18px;display:block;flex:none}
+.d-topbar{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:60px;padding:8px 16px;background:#111724;border-bottom:1px solid var(--dline);flex-wrap:wrap;z-index:5}
+.d-brand{display:flex;align-items:center;gap:10px}
+.d-logo{width:32px;height:32px;border-radius:9px;corner-shape:squircle;display:grid;place-items:center;background:rgba(77,124,255,.18);color:#8fb0ff}
+.d-logo svg{width:20px;height:20px}
+.d-bname{font-size:15px;font-weight:700;letter-spacing:-.01em}
+.d-tag{font-size:11px;padding:2px 8px;border-radius:99px;corner-shape:round;background:rgba(67,216,160,.13);color:#5ee3b0;border:1px solid rgba(67,216,160,.22)}
+.d-home{font-size:12px;color:var(--dsub);text-decoration:none;margin-left:4px;padding:5px 8px;border-radius:8px}
+.d-home:hover{background:rgba(255,255,255,.05);color:#fff}
+.d-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.d-connbox{display:flex;align-items:center;gap:6px}
+.d-code{width:118px;height:34px;padding:0 10px;border-radius:10px;corner-shape:squircle;border:1px solid var(--dline);background:#0b0f18;color:#fff;font-family:ui-monospace,Consolas,monospace;font-size:14px;font-weight:700;letter-spacing:2px;text-transform:uppercase;outline:none;text-align:center}
+.d-code:focus{border-color:var(--dblue);box-shadow:0 0 0 3px rgba(77,124,255,.2)}
+.d-btn{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:10px;corner-shape:squircle;background:#1c2536;border:1px solid rgba(255,255,255,.07);color:#dfe8ff;font-size:12.5px;font-weight:500;transition:background .15s}
+.d-btn:hover:not(:disabled){background:#27334b}
+.d-btn:disabled{opacity:.38;cursor:not-allowed}
+.d-primary{background:linear-gradient(180deg,#5c88ff,#3f6ae5);color:#fff;border-color:rgba(120,160,255,.4);font-weight:600}
+.d-primary:hover:not(:disabled){background:linear-gradient(180deg,#6c95ff,#4b76ec)}
+.d-primary:disabled{opacity:.55}
+.d-switch{background:rgba(67,216,160,.1);border-color:rgba(67,216,160,.25);color:#6ee7b7}
+.d-danger{background:rgba(255,91,91,.12);border-color:rgba(255,91,91,.3);color:#ff7b7b}
+.d-danger:hover:not(:disabled){background:rgba(255,91,91,.22)}
+.d-select-wrap{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--dsub);background:#151c2b;border:1px solid var(--dline);border-radius:10px;corner-shape:squircle;padding:0 8px;height:34px}
+.d-select{height:32px;background:transparent;border:0;color:#e7eeff;font-size:12.5px;outline:none;cursor:pointer}
+.d-select option{background:#151c2b;color:#fff}
+.d-disp{height:34px;padding:0 8px;background:#151c2b;border:1px solid var(--dline);border-radius:10px;corner-shape:squircle}
+.d-status{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:#cbd6ee;padding:0 6px}
+.d-status i{width:8px;height:8px;border-radius:50%;background:#687692}
+.d-status i.on{background:var(--dgreen);box-shadow:0 0 0 4px rgba(67,216,160,.15)}
+.d-status i.busy{background:#f5b83d}
+.d-lat{font-style:normal;color:#8fa0c0;margin-left:2px;font-variant-numeric:tabular-nums}
+.d-stage{position:relative;flex:1;min-height:0;background:radial-gradient(1000px 500px at 50% 0%,rgba(77,124,255,.08),transparent 70%),#070a11;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#dVideo{width:100%;height:100%;object-fit:contain;display:block;background:transparent}
+.d-placeholder{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(700px 380px at 50% 20%,rgba(77,124,255,.09),transparent),#0b0f18}
+.d-pcard{width:min(540px,100%);padding:34px 32px;border-radius:26px;corner-shape:squircle;background:rgba(21,27,40,.9);border:1px solid var(--dline);box-shadow:0 30px 80px rgba(0,0,0,.45);text-align:center}
+.d-picon{width:72px;height:72px;margin:0 auto 16px;border-radius:20px;corner-shape:squircle;background:rgba(77,124,255,.13);color:#9bb6ff;display:grid;place-items:center}
+.d-picon svg{width:42px;height:42px}
+.d-pcard h2{margin:0 0 10px;font-size:22px;letter-spacing:-.02em}
+.d-pcard p{margin:0 auto;color:var(--dsub);font-size:13.5px;line-height:1.75;max-width:40em}
+.d-pcard p b{color:#dce7ff;font-weight:600}
+.d-pfeatures{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:18px}
+.d-pfeatures span{font-size:12px;color:#b7c6e6;padding:5px 10px;border-radius:99px;corner-shape:round;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06)}
+.d-precent{margin-top:20px;padding-top:16px;border-top:1px solid var(--dline);text-align:left}
+.d-rtitle{font-size:12px;color:var(--dsub);margin-bottom:8px;text-align:center}
+.d-rlist{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.d-ritem{padding:7px 12px;border-radius:10px;corner-shape:squircle;background:#1b2436;border:1px solid rgba(255,255,255,.07);font-size:12.5px;color:#dbe6ff}
+.d-ritem:hover{background:#263350}
+.d-pactions{display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:24px}
+.d-dl{display:inline-flex;align-items:center;justify-content:center;height:42px;padding:0 22px;border-radius:12px;corner-shape:squircle;background:#233152;color:#cfe0ff;font-size:13px;font-weight:600;text-decoration:none;border:1px solid rgba(77,124,255,.25)}
+.d-dl:hover{background:#2b3d66}
+.d-plain{font-size:12.5px;color:#7fa4ff;padding:6px 10px}
+.d-plain:hover{text-decoration:underline}
+.d-pop{position:absolute;right:18px;top:14px;width:min(330px,calc(100vw - 36px));max-height:min(520px,calc(100% - 28px));display:flex;flex-direction:column;border-radius:18px;corner-shape:squircle;background:rgba(20,27,40,.97);border:1px solid rgba(255,255,255,.12);box-shadow:0 24px 60px rgba(0,0,0,.55);backdrop-filter:blur(16px);z-index:6;overflow:hidden}
+.d-poph{display:flex;align-items:center;justify-content:space-between;padding:13px 15px;border-bottom:1px solid var(--dline);font-size:13.5px}
+.d-poph button{width:26px;height:26px;border-radius:8px;background:rgba(255,255,255,.07);color:#ccc;font-size:17px;line-height:1}
+.d-wlist{padding:10px;display:flex;flex-direction:column;gap:6px;overflow-y:auto}
+.d-witem{width:100%;text-align:left;padding:10px 12px;border-radius:11px;corner-shape:squircle;background:#1b2436;color:#e5edff;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.d-witem:hover{background:#283657}
+.d-empty{padding:14px;text-align:center;font-size:12.5px;color:var(--dsub)}
+.d-footbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 16px;min-height:36px;background:#101521;border-top:1px solid var(--dline);font-size:11.5px;color:#7f8eab;flex-wrap:wrap}
+.d-mode-note{color:#6382d9}
+.d-toast{position:fixed;left:50%;top:76px;transform:translateX(-50%);z-index:30;padding:10px 18px;border-radius:12px;corner-shape:squircle;background:rgba(16,22,35,.95);border:1px solid rgba(255,255,255,.12);color:#fff;font-size:13px;box-shadow:0 14px 36px rgba(0,0,0,.4);max-width:90vw}
+.d-toast.error{background:rgba(180,48,56,.95);border-color:rgba(255,120,120,.35)}
+@media(max-width:900px){
+  .d-topbar{padding:8px 10px;gap:8px}
+  .d-home,.d-switch{display:none}
+  .d-tools{gap:6px}
+  .d-btn{padding:0 9px;font-size:12px}
+  .d-select-wrap{font-size:0}
+  .d-select{font-size:12px}
+  .d-footbar .d-mode-note{display:none}
+}
+
+</style>
+</head>
+<body>
+<div id="mobileRoot" hidden>
+<div class="app" id="app">
+
+  <!-- 远程桌面画面 -->
+  <div class="viewport" id="viewport">
+    <video id="remoteVideo" autoplay playsinline></video>
+    <div class="touch-layer" id="touchLayer"></div>
+  </div>
+
+  <!-- 配对页 -->
+  <section class="m-app-home" id="pairScreen"><div class="m-home-scroll"><header class="m-appbar"><img class="m-app-icon" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAABccqhmAAA3sElEQVR4nO2dB3xcxbX/fzP37q521VfFliwXyb13sLHBxKY3A4lpTgKEPEJIg8D7J7wEQsIjjZBAEkICDxIgBBcIAUwxmGKqe6+Su2X1YrXVlntn/p+ZXdnCuMjWStbunm8irLJa3d075zdnzjlzBiAIgiAIgiAIgiAIgiAIgiAIgiAIIs5gSEwS9XUTx0cm2hvE4vy1cWAOgKrI61wqIj9r+5cg2sMj/zJgRtuYkZHxEpfiwOLP4NWN04Z+PCM3+vUbndbAGiWkjKf3gDhZGJOQaSxV1PtLS0tbj/dIYIYR/vSE4ytmiPXBrwyeH+2GZGYWpXOXOYQbvK+UYrSEzGBgYyGlBGN5AHpDalWP9feA6BwSDAwSzYAsAWNMSrmHMWMvIPdDiB0m5NaKih3VRxeE2PYQYnHwt73xdvs3Pa1ghNch7Olg8gwm5BQwjAXj2YxxfX8VYXtXn6iJX/06QYRR4wTqI/yVHjF6vOixIhoAbGdgnwLYYEnj3fryLfvwOWaYsegZsBic7a22b3h7DxrBDeN8SPElSDadcZ6lbqS6cVIKQNjhfyM3Eqzt5TIwIykQq6pNRBsmIQLu8KTA2tkwPyQMjBsRR0FCCNvHJNaB4W0G9k512fZl7X4pskxATMwwsSAAPHKd+g3NzS3sJU3nJRLyegBf4twwlRUfNviwY8CYCWYm+UxXZoXD3avaldK7yuMdccCZVtCo1v3eoitKuQEhhb7HJAQJilT334Co3/NBnu2vd1l2q9lcsaLQaq1NDzSX9rH8DTnCak6XIhS2FWboXzgkCFKoVeUGCTwHKRfVlhdv+3xMqmcLAYsVw88sKBplSOeNkOJrnBu9tNG3Gbz6YAYMM/mgM6XP3uTccdsyB1xYklk4oyLFixY7BMPfDFfTgY1Z/oM70mxp8aYDHw+Wwmrz+YiEhekhlpw7ca8zuVez4UgNZQ44t9yVjJAjFYFgPZLqS7dk1+56o6ipfNnwYOPeIivYkBsWBOUZmHoGYYxBCKG8ygVcsueqyre9c7Rx3NPoiQLwOeXMLBg2yrDFD8Ewl3PDqWJ4QlgS0mbKNXO4Mqs8OaM25Ay5YWXvEefvNT0INeyv8dbufbtPc8XyIn/9jv4hf32WHWjMkjLkliJ0hJtHEIrwXKBdfu70Gw5Pk5mUUetKK9ybmjN+d3r/WfuzioZUMQZZU7yld8XmpyY0VayYEPJVDtBjSnsFpuTMYBGv4B0u2UPthID1xIHXwwRgjgEsDBt+r2GjDH7Y8IUQUkqLqdmeO5JbPFkj1vUedevS/HHn7VY3pXT1G4Prdr0+qqVm48iQr6qvFCGjbYl/OMCj70Gbu09uP3EkDFBpYRUz0kZ8aJiomd50ZlS6s4ZvTi84Z2vfSbdsTkpHa+W24vzyNY9ObShffqYdqMvR8SVuCsYNHg4gfkEIjJ6UNegpAnBIHXv1Ksq1DfOnAL71ecMXcCRlV6YVnPPxgLMe/Di9r6t+37LFQ6uL5032VW8aEwrU57YtBbTBgx++e+Eb2/Z3COJEyMhQaWekkqvxFQ4qMxiOlMakzMFbvIWXrBow5RsbYUDufPd3U+p2vznN37RnqH4GbtqMG4YOQEv5pmWH/l995a5N7YTgtC8LeoJBHHojsvMHX8fAHgY38qUUQgpbzfjMkZRV6R181eIh5//PxzIEXvLeg9Pq97x5TshX0V/dEBWUiczw4rCKE0S0YW2Tih6XbVkDw5Vek5Y3dXnh2b95N6N/Sv3OpQtHV67/y2X+pn1D1FBk3LQY56YUdlBK+ava8pL/BWC193hPF6fbUEz1RmT1HZoPCw9zzq5T35TStqSwTMOR0pw95NqXh178kw99dfDsWPLtC5vKP5luh1rSVEqPMUPpbKSYh4ye6FbkobEXEQNmOEMe74g1/af+YlHvcaP2735/4ZjS1X+YE/JV9NVjlRuSM86FEMsFEz+oO1CyPBJ8aO+tJoQAHHL5c/IGXghm/B3cyJNChKS0HCq9ktpr0ofDZr+wkHGI7W98+5LGAx+dKyxfcni2N2imJ3qgZyC4FJYOBnqyRq0oPOd3r+QMK6rY+OI9F9fufPVSabV6GHeEGOMOta4Fk/9dc6D4kdO5JDgdAsDbIqFZeYPv59z4mfpcShGSIuRweHrt7z/twecGzJi5beu/HzmnYvOzV9mB+izGHMrNF5GZ/nR7LgRxDNQyVHKVGWCGM5jZ77zFo77851ebq5tTty267mu+2i3j1QSmJjLOOZdSLPBLdntT2bbaSDXhoUK37qC7DUmrXHq/fpkOK+kFzo0LhRAWpG0qAU3rO/Ot8dc/sbC6pLj3zne//TV/w55h4Qi+mvHJ8IlYEwKhPQIjyVvVZ8Id84Ze+tWVmxb84dyKTU/OlSKQxJgjyDl3SiFKhJBzayuKV3a3CLDuNv7sPkWDIR3Pc84nq8IJKUIuw+Fpzp9899+HXXzjirX/vOeK2pKXZ0sRcjLuIFefiP04gbR0Siql1+SPRs954fmmsl3e7W997bZQS3k/xh1BxrhTSlFvS/v6+vKdi9tiY/EkAOFgX+8hkxlnbzHGvFKKoJSW05Xav2TkVYseN92e4Mb5l9zaWr91DOMOtVLQrlQ3XR9BdCHh2hMpAszhzikvnPHHJ/uMm7Jn9TNzb2ysWD6DMcNSteu6tFjYt9aUlzzZXZ4A62bjX8wYywyv94OO5JwJy6d+96XHdn3w+qi9n/70m3agwcu4k9x9Ik7hQsoQZ8wI5Qybu2DCzfe9vuapn15Rtf2F6xgMoWJcjDGzO0WAdYfbf4Tx6zV/ZtHl/5n0zT+8uO65+y6t3vqv6/WlhNf6NOsTce4NCKbMILnXpM+m3Lbgr8XvPDOpdPlvboUIucAM6/Mi0LXLAdbdxi+lZeYOmztv/E2/eG3lE3fOqd/12pWqeq8tetqF10MQPSo2IEWQJ2ePWTnxpv88Ubb+naKd7/3ghzr2xQy7uzwB1pWpvvR+QwodFlt9pPGP+/ovFn3y+y9/r6V6zZmMu8jlJxIUZksRNBye3AMTblz2y9od7/XZ+d537pLCcqm4AGfMtGxrTl3Fjhe7SgS6QgD0c6bmD/O6IN5ijE8KB/xsZ+6wG9qM//st1WvOYNyl9vK2NVAgiASER0Qgp2zCjcserN3xbsHO9753J6Tl0OXtEo3CFhfVVZasaF9DE7W/Hs0na/ec0iXFPM6NsPGLoNNbdMUryu0n4yeI9ghDpbtDvur8Nc9M+Un2kFn7C8/+1Z8hhQGh9rmwTG7wRbmFhb0i5cK8BwuAclNg6wo/wzhP5/ml5UzOmbBi8q2/X7DyiR9eE575k2jmJ4hDqC0CTjvkq8xf96+Lbh904ex1OUNvmCchDDWBMsZyRMDx3KGNSD1UAFSjTsubN+h8Vd4rdF1/yOVK7bdj6ndf+vPav993ed2uV2eH3X5Bbj9BfMETcAn/weJRykuecMsvXk3vO3OxCgpKiQDnxvlqYg3vF9ATbVRg0RSSXr2Ksm3D3ADGcyEsyUxX67gbVtx7cO97ebuX3vHf0Lv3ovp3CSLOYEIKP/cOvPqVCV///UsfPTzzvkDT3kGMqU1EzCGkOK+2rPjdaG0eipIHMEfv7LO48SfGjV5QEX9I3mfifz+tKvz2fnbvN6XOf7Zt3SUI4uhIpjyB+l2vXbHr/UWjR1616C/cdLdA2srgJZP4W9bQoanRWg5EQwB0U4Ps/CHXGIZxjd7SK0KO9IIvvT3s8htXbJh/8W12oCEzvHef8vwEcQJURZyeLdXEqSbQPhPu/ruaUFUqnRvGQNYofh3JBnTafjv7BPr8BLW7D8CfhIStGnk43LllE+Y+OW/NMz+e7a/fNipS3ktFPgTRISRjzBBq4tw0/9Jvjbj6ps9Scid+qiZWFVtj3Lg9O2/w2ZElQKfiaZ01Sp2XdIRcDzBu5ELY6srRf/oDz1QVF+fV7fjPFe1q+wmCOLnMgPDVbx29/l8PnTd6zvznDFd6vZSWOupKSsYewaBBrs4uBXhnjT8rf+hQMP6ttkq/lF6TPi085/wtO5bcdrOUIWfk2kgACOKU4gGmrNr8zLV2AGavEV//N6Q0pBCWwY0JXp9uodeppQDvrPvPpPwfHm54yAxHcvPwy1+Yt/nffzg30Kgjl+T6E8Spow4fkcL2eba+dv11I6++8wNX2oASKSzVUkxwiXs66wXwzs/+7FrVvldFKbMGz3mFO2FXbn72ajDdA4FmfoLoFGpV7ZDNlaum7v7wnRFFM373T8YNWwpbcsMc2lkvgEdh9ndJYTHTlVUz/NL73t++6LYr7ODBTLWZidb+BBGVrIA6D4vv/+zB6/pMGr/bkzVyrZSWoY4d0V7AiBHOiAiw7hAAPft7+w8e3m7251lDrnyzpRbJDaUfzVBNT9We51N4boIgvoDkygsINO8v3PnO/PH9pz3wCmOmkLYttBdwMHTDqe4TOAUBUEd0Q7Igvsm5oWd/R1J21dALf/Lhzndvu1jYPnfkVB4SAIKIHlJZVNm6x2f3Hjlqvyd79KqwF6AKBPCdQ4/pYgFgwFI7pfegHMbYV9XpPWr2Tys455NQAEZD2Sdnh/v5UdqPILrICyjat2LJkLxx316izyQRtjqHcEJWnyEzIwJgdKEAzNDliE6DXcy5kas6enMz2Tdg+i8/3PXBg9NEqCWZZn+C6DJ0RX35usfP7zf5vBJXat+dUqgeg5wzgRvDAjAHXSgAS3WggQvcqFwPNfu7s0asT+/jqq/b+caXwufz9YxTTwkiPjMCJny1m8cf3NfozSy6bGl495CtlgcXK888ctYg6woBCKf+8oaowp9zVOxPGXzemP/6YO/yt4aFWiv7RCL/VPJLEF1XFyCkCJp7l/18+oDpd69S52eqBqOcGzlublzWzlPvEPwkg3/qCi4KF/5YMJ2ZNfljz99VvW3+ZHVAIs3+BNENMI6msuWTPOloTcoYvAVSqM1DKlU4O/yApbILBCDs/ktgVvjZBfPkjFrPGKSvetNYxlWPAvL+CaLrg4EGQq1VfSq3bunjLbpkpf6uFAwSkzOLitIjm4RYNAVA7/dP798/nQHTpRSqh7/MGXbtytLVbwy2gvXZgG72Qe4/QXQ5TB8wUr7hicn5E27ZYjhSmyBsMG7k84BjfORBHbLFjhqsfpwZSjqbcZ4OdeChmdycO/yiPXW7Fo2G1I1JaPoniO6CcbRUrxuV7EWLKyV/j5Q21EG6TMhIHKBj2YAOCsCMyJY+cRZjXJ1oAFdq/h6XByFfzcaR4YM9CILoxn4BCLVUFRzc1+xNzh23TSflwueNTAk/ZqGMogDo9T9Xawz9RyCRnDNua8P+Gm/QV1WgLoaKfwiiu3cJ+l1V2/852Ft4yTa1JNdLc/ChKXl52R3dG8A7uv73DhqUAoax4fW/KbxFFxXX711cIIVlUK8/guh2dClOU/nqgd5BZ5cZZkqTWpozxrLdZuqwjtp3RwUAvEUOAniGCjZwM8mf0W9GeWPFisLIQSW0/ieI7oZxBJr29HOnwe9IzilTk7OKA8CS49sv3aMiAIybRbo9iRRwuDKqPZlo9dfvGABGe34I4vTEATislur81iao8zf2t83DEhja0WfpgACEVURKOVL1+1MzvunpXa4cgZC/LpsyfwRxuuCwbb+nubIs3Z05uExvDgqLwPB2sbsTPMMJydXPKIXM0F9KwOXJrfE3wmUHGrO0y0G7/wji9DQKESGzpXp1lsc7oqrdz1Ixo2OnB3VAANrSCWxiOM3A4MkZVdpUvj5L7UeOBAAJgjgtSLTUbOqd3HtSDeOuoCrRB9iQ1JKS9I5kAjp8xhjj0t/2uTOloLH1YHGGUh/GnTHd+ksta9p/EPGPlPJzHzGMtr1g094cT3p+s96nGy7Ks5ypgWBHnuBEAqA3+BQUFLj9NitQ2w30jC/bDD52DcYwwsVLoVAIfn8Alm3Btjp91BoRA3CDwzQMuFwuOJ1OLfxC9baJYTGQApypJYF+DdwjG7wFQO3WNhvujAcgGwG3EyjQ5YZGUtBbdEXprqXfn9UuBchiyfBt20ZDQyNsYaNXTg7GjhmFgoI+GD5sqDqSXS9ziPhDGYfBgf2lZdi1azd27d6N0tIDsCwbqakpcDgcsScEjKO1bkeRxwufIzm7PNC4v4gbDjcEKwDQJgCdWwIwziVshCJfSm7ClrYVtSOKu4M2F18ZvtvjxgXnz8RXrr4CU6dORb++feCMqVdDdBbl61VVHsSq1avx6qI38NZb76C6pgYpqSkwuKGFIFaQsE21Kxfgh1xYxmWbvR6Xkxn27PPtCWMn+Kdm/WAwiFa/H5dcfAHu/cn/w+hRw2AwICSAQADwB5Tyx85NJzo7GXBkejNw+SWz9Me+0gr88bEn8NTTzyJgBZCSkgLLUgG1WOCQLbaf7Tvkxsb9vKeM3+fzwe3x4OGHfombv3aNVn+fT0JIAYNzPSAM5RvSbuaEwrIkGoNh0e/Vuzd+96v7cOUVl+E7378LxcXFSE9P18vFeIbHu/H7/X7k5ubitZfna+NvbLHh8wlwznQgiCL/iQvTwm/oj1BIoqHZwvSpE7Dkrf9g2rSz0NTUBNOM7zmSx/vMn52VjSWLX8UZE0frG6y+z3ncvmyiE2JgmqaeIFLT0vHmq/Mxa+ZM1NTU6OBgvMLj9WaqNb/b7cbz/3wK/fv21sYf72pORCteJCAkw1NPPIqJEyfi4MGGQ2njeMOMVwFobW3F7x9+CGdOHI2DzRYcHTD+mEr/ECeGASLcv77tS3AVADxBfMwwOPxBG9lZGfjbXx7BxZdehUAwqEUg3sZI3AmAukkNDQ249JKLcdPcq9DYcmLjD+d+AYeDq2oK2tscD3DVOQ9w6SoVlbQKV6wEJeBXqmDLSOD36Kj4UEOThbGjhuCOO36An957H7KysmIoM5CgAqCith63G/f+9B5YQob3Rx/v8UIg1cP1+KhtCCIYDFFgMNbhDLzVhuVi2MzqsKb5AIJSYLg7B5NcvTHAnQokMzSr4napxsjRPQLTNNDiF7j9tpsxf8EClJTs0MvKWKoRSCgBaJv9L7zgfIwcVoRWvzxmwC/syUmkeTg+XL4Nry7+BCvXbYffHyQBiPWZv1UgODIFTVflosITgN8K18SYnKMXT8bZBzIxmw3E5ZedpUtagiGplwZHooRBVQmmpzjw5auuxM9+/gCSk5NJAHoyti3w5auvhGmo+m77OBF/AZeT48FHF+Cp599AyLLhdrv0QFBrRioGjj2kmvlbbLROy0TjTVlgtoVk4UCqwxn+uZRoQggv9ivDq2+sxVVvfYbf/uo2pKUkI2Qd3RNQ48cSwBVXXI5H/vhnvXcknlLHceMBqJuibk6v3BycddZZCNmHN/wciYi4/Q8+uhCPPvkSeuV4teGr5QARoyibDAnY/ZPhn9sHTsEACxBcFXwdDtyZkiHDdgLXDMSrD25A6x2P4uknfhRZKn5xW4sSAH9AYuigvhg9ehSWLVuuqwTjZRnA40kAVNHPoMGD0bdPNgLBoyu6unHJSRwfrSzGU88v0savZgbLtr+wTZQ+Yug9UGMgKOCb6YWdbEAGxVFPqVT7WG0hYflCSJ07GB+u3Yin/vU2kpMYbFseM67kMDkmThiv08vxVEcSN6+kbb3Wt28BnCY/pkKryUDdv1ff/ES7/er34i21k5DYAiLZRKjIDa7Ke1U653hxgpBAIMuAqygdry/6GC0B+7hZAcWA/v3jyv2POwFQSq229CqOZtTqeyrVV9sQwIq1W+Fxu+LGlUtoIik+6TYgUs3wVr8ToTKBDgZnrge7d5dh0/b9cLvCHuIXnj5i9MOGDjm0ZTheiBsBaB8EPB7qXgaDFvwBivbHFcpGgwLMb3d8VIckuF8gJNT+EP9xnQZFPMaI4k4AOuKhUfuvOEM3wWHgTSGYBwKQjhNUc6mfmQxGgwWzPAg42VHTgEcSX85/nAoAkaCE63zh/qg+0qjqOI2wbAmRxJH0aT1YowXdJihBSdxXTsQXApBJHM6NTfAsqYXIjGS4VWRfCYL+CH8uMh1wbm2B551aSDcPfz9BiZs6AILQIuA2kPJypY4F+C7MhkgxwazIiTkGA7Ml3J/UI2V+RdjwzcSeA0kAiLhDmgwpr1TBtaEZgfGpCPVNCq/5K4JwbWqCc1NzOE5gqlhB4s7+ChIAIi5RM79Z6odjt08LgkZ5AgbTSwXEXD/rroEEgIhPhIR0MkiXeXiWT4oUDMRfNu+UIQEg4hdl9+1d/AR3949GYkdACCLBIQEgiASGBIAgEhgSAIJIYEgACCKBIQEgiASGBIAgEhgSACKKqEKbBC+tizFIAIgowSBFEJB2x5oyED0CEgAiCqi+ihaS0gvBTDekFQBj8XmWXrxBAkB0GtVSW4R8SOk9BX2n/AiGMw12qBkgEejxkAAQ0YExCKsV7sw+6Dft50jOHQ872BhZDtCSoKdCAkBE1xOwJAxXBgom34msgVdAhFohpWq/TkuCnggJABFV9DkLtgVhC+SOvAb5E74Hbrhgh1pIBHogJABE9NFuP4cVtJHWZxL6nvkjuNILYQUbIyJAS4KeAgkA0WUoY1ci4Erri35T70FGv1mwAgfDG/VPcGw70T3QXSC6XASEJcCYC73H3oxeo76hYwLSVgezUFzgdEMCQHQ9jOtj2URIwDvwPPQ98x4YrnRKFfYASACIboJpIbCCAu7Mgeh/1v2UKuwBkAAQpyFVKGC40ihV2AMgASBOz5JAHc9FqcLTDgkAcXqgVGGPgASAOK1QqvD0QucCRJ1ELHLpXL3/oVQhD6cKXal9Ub19HiAsXUWo0oZE10ACEMXgls5vJ+RglXo7cKcO3oikCmVI6lRhUkYhytY+Bqu1BtyREu4zQEQdEoBOE5757GAzuDMFpiM54Q6gUTO4hAQznJ19Jh0baJ8qrNj4FJorV8NwKhFQj0mwN7eLIQHoFAxSHTRnW8gacjXS8qeAO9IAqQYyEgsZFgA7FBaEaKYKq7cuQN2u1/Xzc+5IUC+rayAB6CzCQu6om+EtOlsPfjX7J5rttxHVCTqSKpRM6l2FSRlFqNz0D9jBJhjayyIRiAYkAJ2KXjcie8gcbfyhVis886kj55GoRFn6Is1E2nYVOpN7oXzDU/Af3AHTmQYp1TG/iftuRwNKA3aiB57hSEFq/jTYIand1sPdbxL1o2ugVGHXQQJwiqjZhzs8MJzJkTV/ojr+3QPtKuwaSAA6g1rwazeU6BZoV2HUIQHoNDTzdy+0qzCakAAQMQntKowOJABE7EK7CjsNCQAR29Cuwk5BAkDEBZQqPDVIAIi4gVKFJw8JABFfUKrwpCABIBInVdh2JgFxCBIAIm45lCp0pqHPpDuRPfRaOrH4CEgAiPg/tVjY4CaQlDEQTH2iGzZQAZeCdgMS8YtUbcY4uGGgeturqC1+CcxwgDE17GkpoCABIOJ2s5bh4LADPpSv/xuaK1fBcKZSV6EjIAEg4gy1QUvCdHL4aneiYsP/IdhcCtOZTk1EjgIJABE/qLU9ZzAcDPV7lqJq87NaEAxHKhn/MSABIOIC1SLMMFV78QDK17+Ahn3vgZvuSF0AtQ87FiQARMyjDNx0Ggg2V6Fs3RNord2qG4pSv4YTQwJAxDAqki9hugw0lq4ONw0NNcF00Xq/o5AAEDGd4mOcoWbba6gpeUnn+JXbTy5/xyEBIOInxad/SC3aTgYSgE7Rtd1wiSOhFF+0IQE4VRiDFCFIEQSQFNWbQhwFSvF1CbQX4JRQ5wCYsAL18NVshuFUYkCppq5Crem5yQChUnz/QOXGp/R6n9HJwZ2GPIBTRUodcKrZPg+u1D5wZ/WHHVQuKhIUdSZa9JdElOLrWkgAThmpZyEr1IzSVb9H3phvwpM9EszgWgNYQp6WFM0YHKX4ugMSgM6gTgcyXBBWixaBpLT+MF3qzDok3L5722pBet+ZSO87FXZIhI9KO1UoxddtkAB0FjVYmQlmmgg07oM/ActOww05D8LjHRk5Ie3UFZBSfN0LCUBUCK/9mekES0TnnxngMgTGHZ14FkrxnQ5IAKKJ9v0TzP/XqDPRO3FUN6X4ThskAMRphXbxnV5IAIjTBqX4Tj8kAMRpgFJ8PQUSAKJ7oRRfj4IEgOg2KMXX8yABILoBSvH1VEgAiK6FUnw9GhIAosugFF/PhwSA6BIoxRcbkAAQXZTiM6lRZwxAAkBENcqvdgNxw6RGnTFCwgoAC29bI6LcIEVYIZSueBQt1WtjqlEnS9DxEHcC0JEbKYSEbduRratEZ5GQui+Cv2EH9n+2Ar66LTF1Fp+UEpZtJ6RIxJ0AhEKh495AIYDUFCeyvOmoP9gEw+jWy4vf6j7DheaKlfpL05kWM8YvhESyx42crAxYJ3BUgscZW7FK3DQFVSpumgY2btqsv+bH6EhjWTZSPQ5MP3MMfK0BGKQA0boDYNwJZjjDsYAYgHOO1tYAhg3qh+GD8tAakPp7Rxtbis1btiIQCB71MbFK3LwSdZMcDgfKDpShpTUEQ3WRPQrq5gUt4CuXn40sbxqCwSCMOLqhPaHiLxZQ3iDnTM/qX51zAQw1XI5x7W2u/+49e/XvxBNxswQQQsDlcqGkpAQ7d+3HyOFF8PnFF9Ra3Ux/QGBoYS/cd9eNuPPex+B2u+BOckIKtZol4h3OmF7zV1TV4davX4HZF05Cc+sXx0obpsnR3BrCypUr9RhTYy1eiBsBUCgPoLqmBu+9/wHGjCzSN+poN9UwOBp9Al+5dAqSkhz45R+ex74DVfr78RjoIT6PCgCnpnpwz/fn4ru3XA6fX4IdwxlWj01xc3y2Yiu2b9sOt9tNAtBTUQaf5HLhxZdexrduvUkr97FQbr8SgctmTcTEMUOx9NN1+ODT9Wjx+cOiESOuLNFBtIsPfZjoGeOHY9bZ4zG0qBeaW8NN3I+l+3orA2dY8OKLaPX74UlOhmVZcfO2x50AJCcnY9269fhg6We4+PxpaGyxjxno0yLQIpCZkYLrZk/XH/Hj3BFHo+3oEhXxb/SJ48Z/9LLSybCvrAaLXn9Tjy3lEcQTcSUAh2AM9//8Fzj3nDdg6MlcHeV1dIlXbr9lSTQG1WP0L3f31RLditSzuvIEjBMEf/VSwePAr379MPbt24fs7Oy4mv3jUgCUaqempmDd+g24/4Hf4jf/ew8ami2Y5rFfqhIHQ4eBifinY/c5FLKQkerAS6++jef++Ty8Xm/cGb8iLvNf6kalp6fjz3/+C55+diHSU8y4vHlE1xDSxm9i5ZrN+MEdd+vgcrwSlwLQRpI7CXfd/WO8vnipFgHl0gkK7hHHQMrw5KGMv2TXPnzjv25HfX193KX+EkIAwpWBJkyHiTnXfhVPPP0C0pINOEymb3JbdRdBKFRdAGNSTxSfLFuDWRfMxt69e5Gamhp3gb+EEACFUm21vk9JScb3fnAXbv/BPWg4WKdvssMRLgZRN1eJAQlC4tB2v21b6NJwFfxNTzZgMIE//uVpXDb7GjQ1NcLj8cS18cdlEPBI2jIAmRnpeOrpf+C995fiv+/6Pi684DwU5GXrx4SEcv3UR/y4edGuV48nF1hlflRM2BkJ/DY0B7Ho3Q/xhz8+jg8/+gQZGen6/Yt3408IAVBotZcSmZmZqKysxG2334EBA/rhgvO+hFkzv4Qxo0fDm+WFN90dF6XA6jX4A9GtZfK4ua6Xj/X3R5l8k0+gpqYeJSXFeP+DpVj89rvYuGmL3kyWleXVYhdPgodEF4A2lKKriG52thc1NbV48qln8fQ//qlTPDnZWVoU9H2P0XJgXeBi20hPTcUjjzyMtFSPrnHoTHmzEs8kF8NPf/ZrrFq9BimqGCZWjUM1LeEMlVXVKCsrR11dHfz+ANzuJD3rh5cF8T/rJ6wAHGr+YIWFwOvN1N/z+/16p9f24hLEMsrQVT+E7Kws/W80dEwHUznTxr/kzcVIzkiPeSNRwWF1/z0ej44PtTWISUQSTgDaaK/2qlRYfaiNHvEgAGmpqVHd1KTcflUGq4xf1VfEurG0BQGFdvWR0CSsALSnLQMQ6wNbGb16DV3hoitj0c8d+SDig7hOAxIEcXxIAAgigSEBIIgEhgSAIBIYEgCCSGBIAAgigSEBIIgEhgSAIBIYEgCCSGBIAAgigSEBIIgEhgSAIBIYEgCCSGBORgBivRkMQSQSMmrbgaUQ7HOPZerJbfIeThHVb64rzphX24HD3ZCPfhRaZ1D9EnSXZdPskgNU2/bnU3PWU0FEBhM7ZPRSig7ZdkcexBytrSE4PQ1gPE2KoLN+79LeybkTd9fveUf//JSuOQFRhqN70jU3IxgIdsnzW6Fg+JjzKDYEVNd8sKEBzXXVCIZCsK3o9wNQwqK68yihSZR+fFFBSrhS++1tPYgky1+byxhXxm8xzhraHtEZAVC/zGtra5uy8zK3M+boK2WQW/5at9OT0xKdV5AYqBk/GAzqU2dmTJ+Gs86aAq4OLdWH00ZHQ9WzqGYgHrcb7qQk3e2ms7O1+v2gBdz89a/hnOnT9OnL0TxcRXssBrBx01a8s+Q9tLS0ICUlhZqOdBgJw5HqEzYMYQeT9FiSskE4reJDD4hGRyApWVLbUJKW3zCT8/2McQFI8gA6YPytrX5kZmbgr489ggsvmNHl0VdfQHXx6fzzaAEIAV+/4Up0NZu3luD27/8/LF++HBkZGSQCHYLBdKa2CitktFsCOC2/P3pLgMh/VcfM6crlaKxYUTho5iNLGDdtKW1H5A+TEBzLLbcsfWDpgnnP4syJo/WR5eFJtKviqiyqcQA1qYSvuSvjwAwjhw/GS/Ofweyrb8CGjRt1005aDhwXpv6fknfG3vr97/aWtt/FDadaAuxP59zX1AGb7IAAzGDAUvXJvvAKFrBaazJMD4LckXLQDh7MCScTKElwNNSatq6uHnf98A5t/HWNQbicTsTi6+hq6htDyPam4YFf3I/LZ1/V5X8v9lEt303bnT6woaH8kz7aG9dLPllVWlraGsnyHdcP7IAnulRbNmN8n/6SMQSaDxQkJSNoJmXWSKmfn6z/GKguveqwidmXX4aQJeA4zjHliY7T6UCLX+DMM8Zh7Ngx8Pl8XZItiROkMnhmOgNpfcfW+Ko39j1shixsq5hzQg+gw++uDbZVqnwg47D99dmtTXC5UvvtR1gAiOO4/xnp6cjOyYYteZek0OIJ1XA4OclEXl5e5GwDer+ODpNS2nC4vJXuVPgDTaX5yuNX/5PAlvBjqqIiANrCg0nBnVKIZjADVsiX0li6JTul94TdkWUG3aXjBgBb4WtpAT+cpiWO+X4BIVuisaGxW5YdMZ8CTOu73w7ACLZUFDCoFKAEN7C+vffeWQHQAb6WXbvqAFnCuEpdhYy6na8Nyuh73j7GTMoEHPP+SDidTlRUVmLphx/BaaqDO6yTu8kJhDpvwO3i2Fa8F2vXrUuI03k7S3L2qN21e4tz7UCDV1m+lHazJezNkR+fUAA6uCCdYQBLLcnkpxxsovpOY/mK4YNn/egTw5VeGwkEKk+BFmxHO1svKQmP/ukxXHrJ+fBmpqGpOQSuhJRCJ2FUBaNQ8REDBgd++9DDaG5u0ef1kQAcC8lVANA76Oriuh0vD5YyxLnhhhBWcX3ZzgMRr/yE6/OTikhJsDX6v+AINO0byExIj3f45sayj8/VngEN6C+g0lhqJtu+vRhzrr0R/3zmbyjIzz2Ztz1B4AgELXznjp9h/oIX9bmNZPzHggkpLe5w51bkDhlSvuejFbP1d5XNS7khbPhzDGChHSUBWKqfiBn8bWHbPnDTYwcaMqtLNuWlFZyzpbHsk3MpDnBs1EBOS0vDylWrMGPWZZh7/VcwfdpZ4Iap6wESOYCifFSDS2zavBX/emEh1m/YoAumyPhPgBRwZw7ZblswAo37igDl/uvC3VfCD1iIjnAyY0+59yw7b/BHzDCnCqsV3oFX/WfIRb9/e+UTY34rbH8KFQR1rBxYubcOpyOhDf9IVGzE5XLqQ0jJ+DuSAbDYwFl//rX6aue73/0x4yYgZIM02Yja/dvLIrYdrRiAYgbXcQDgbQ42VelBc/mKiZ50vJKUMXhLS83aMxhz6txkx58z8ZYD6ljq7CxvVOvp44G2nYxk/CdEqJ24pjOzps+4i3aum3fzdZA2lO1JWGtr9xeXdaQA6BQEIJxSEIy/zaX4GeOGDLVW9ancVpzvLbpkZUv12jPCixDieKhBblFkmzhlVMDUhid75AZuQPiqN40FuC4BFGBvtZusOyQAJxO1V3EAVp9hrJJCbFZBPxV5LFvz++kDptyywXRl1AF2h9wOgiBOFckYM2Sf8d/5cO8n80dZwfps5f4LYfu4Yb8UfkzHjB8nn7abYWDLlqBk8h8MnAGGbCpfeaaKP6TmTVmmlKl9UwKCIKIe/WfO1L4788ZO3lO59V8zVDCQcUMFBT6oLt2542Tc/1MQgLCyMGa/ImzbzwxTWoF6b8m7D00tPPu3Sxh3Wio/SV4AQXQJKlCC3OFzF1dt35PXWr9tLJip3W4Y7F+H3f+Oc7KFOzq/WHNgV4lk8mXOVOEmk/W7Xj8no19KnSdr+DopQ+QFEET0EZA2M11ZNQOm3bL+wMpfz5AiaHBucNu2d9UafuX+q527J1U6eQqVe5H8ImNPqIAW46YINO0fuHvp/LH9pz3wCoNpRzIBtBQgiKhO/jayhlz5pr8BSQ2lH88AMwXT4Fns3etXfsDJ2t2plO4qheG1B7Z/IIX9AdN9rSDL1j9+Rd7YUfs82SPXShFSjQpIAAgiipV/piuzdthFP1m6Y8ltlwi7xc1V8M+2a/0Sj7V1hDvZZz7V2n297JCc/xztvIAd784fVzjjDy8x7lINqcgLIIhoISWyR8x9xVcHT0PpR2r2txljXEL+ubm8uCZiy7K7BOCLXgCDKFvzyLW5wwZUZPSbuUQ1JiUvgCCiMfuHuCttQMnoq3/4/rbXr79W2K1uxk2mZv8gM/7U0Y0/R6Mzu/c+7wUwhwj5KvLXL/jRZaO/8th/lLui3Bb1AjrxNwgikZE67w8uimb87p+7P1wyvLly1VmMmRaPzP5NZdtqT3X276wAHPYCpHibcWaq7Yn1Oxdd2lzdnJo/8c7nKQ5IEJ2BSRVPSys4d0n+hPF79n/2wPW6BR83mBB2RWT2P6m8/5FEZf++BPu+FDIEbkhh+5O2vXrtTcMu/+qKlNxJn0oR4JFeAQRBnPyW3/IJX39y3roXfnx5oHl/IeOOEGfMEJA/jsz+nYq1dVYAdF1Abdn27VKKX3K1MOFmyFe/dcyGeQ/NGnPD/GccSdmVag1D8QCCOCnXH4wZocIvPfJk1dbivLod/7lCuf6Mc6ewrXfrykqei6T9OtUyKQoewEI1uxu1+WkP2ra9ljHuUBdauenv1zfu25VVOPNPf1MvRIcxaU1AEB11/XnOsOtfLJgwZXfxWzffJqXl1A0Thd3ETPmtiNvf6VR7NJYA4YtYvTrEmLhFVytwLqUIJG1/86u39xk/ZY96IVIEKSBIECeE22rZnJwzdvX4G+9ftPL/bvhGyFfelzEzqDxsAdxTvX/Hzsjs3+mldbR6+Ck3xKgp27FWSnk3116AIxjyVRSseuqGmyfecv+rybmTlqnSRYBRl0eCOOa6P2g43L0OTLrp5cc3zHtkZlPF8rMZdwS5dv3tl2rLih8DZqht/FGxo2g28bTVhdWUFz+iLlRdsLrwpsoVZ6964t4rp35n4V882aPXhEWAkwgQxFGr/byV425Y9pvStW8PqtjwxFzGDIupmV+IXSGH/79Opd7/eES5i6++MK4uVAixmzHuVC+gevvz125f/NzkSTe98rjDk1sW8QQoM0AQGqY2+ijHOVA06/G/Cjtg7H7/zh9AhJLAudoEwAQTNzTs21ffmZz/0Yh2G299YepCpcA1ErJWN3vipl26/FffPLDu7YETblz2oMOTU6aCHOQJEATTxg9uBgbOfOzhjL6TqjcsmHG3EAE3mBFkYIaU4lt1B0qWRyPqfyRd0cdfzexmbcX2VUKK61T7EtWySIqQe9f7P7izdsd7fQ6LgJ88AQKJ7vaDG0Fl/FmDZh5Y++yU/wn5qvsw5ghwbjiFsH9eU17yJDDREW3jRxce5GGpeEBdWckSKexbGVNVgoYlheXc+d537lIiMPHmZf/rzhy6IewJ0HKASMRof4ibSd7yoRc9+yvvwJlla56Z8pOQrzqfcWeAc+ayhfVkbXnJ/eGg3+ouOVKqq5t4apclO2/wfzFuqP4BFqRtgjsChWf/6k8DZ81e/+kfv/zdluo1ZzKuOgrroiZqLErEMzKc5w9wh6fXgXHXL/uNWvMrt1/P/IeM336ytqz41nZr/i7ZXt8NxqbUa6n1eREQqqKB5wy/4YXxN/5i0aon7/pK3c5XwwfCqyrHcFsxgogzmFDjXgoLyTnjlk+88d//p+Jiu5fe+T1hBZLDbv/njL8t199lvTW6abY9QgR0paOwIYWR0W/mWxNueuKF3R++PnLvpz/9pjrkkHFn24Gj5A0QcbXeZ8wI5Qybu2Dc1+57c+PCR8+tWP+3r0oRTGLMVIf7ObTb303Gr68K3UZEBPKHXAOwvzLGMlVkUIqQQ+11HnnVosdNpye06d+X3eKr3TJOxw7JGyDiYtaXXIoQHJ5epYXn/OHpPuOm7Fn97NwbG8uXzVBbfdXuPtXXX0pxf01Z8c+72u3/3NWhWwmLQFbvIZM5Z6+A8zwpRFCKkNNweJrzJ9799+Gzb1y+cd7DX6ra8o9r7VBLCuOOQ29i914rQXSGcEs8tZ1XHaKTVnDu4vHXP7GwuqS4d8nib9wabCnrrwrlVK0MpLSkFLeHo/3dM/Mfukp0P6qM0cru1y8PVtLfOTcuFEJYUgUHIZHSa/JHo778wgvCgrHtlevnNFWuOltKofYYRRSRhIDo8YYvdXpPHQ2fXrit8JyHXlD7+dfPu+fS2pKXr5Qy5FSl8qpaVgpRAilvri4v/iSc6lsd6tarxenhUEFDdv6QnzHG71efty0JDFdGbe+RX395+NV3fLhn6TvDS5f98sv+5n1DdPz0sBBQjIDoQbBwZau0VNELjCRvVe7Qua+NnHPn0j1Llwzbv+yBawJN+wcxZgp1SixnSh/EAr9kt0f29Ue9yKdDV43TR5tLL3LyBl4IbvyRMWNI2BuwTHXiSVJ6kVbPvPHj9+58f+GYyvV/uczftH9IuBGper90oxF1KDoFC4nTNttDrfGlOhNHwpGUVeUdfNVbQy/8n49UA8/iN274clPlyogXawYZN5wQogES91aXb1cdfXC6jF+/Apx2wnGBzMyidMNtPsAY/95hb8ByMG4IT9aolf2n/mJR7zGjSvctXzK4fN3js3x1mydIO+gA46pxwmEFJs+A6Cajh7TVONWTkSul3/ac4XPfGTDtGxtaD8K9471vX9BY+tG5wvIlhxt5GKZq4C+EvRgIfb+mbHdxdwb7jvlq0DM4pIBZ+UNmMbAHOednqoNHpLRtKSyDcVN6sscszxt723t9J563o6G0MXPvsp9Pa6pYMSHkqxygcqvQsdRDnkEEWioQnSvaweEvuWp3obxTNfE4XJlVnqxRG/LH3/5x3oTJe6o278ovXf3QtLDhtySDmZJzZff6RN8yCXZvTdn2p9vHwk73vekpAqBgwBwOLLRVMCQ7v/lrgLyTcWMU2gmBMvKk1P7F3sJLPu43/e5VnnS0Vm7d0qdi45MTm6vWjQq2VPaXtt/Z9pSMqUpj9TI5dSQiToSM2ER4WSkFpArI62ZWyuZNmEk5+92ZQ4pzh123In/8hbuUbe9btnBE1bbnz/bVbp2oG9+0M3whRKWU+KspQn+prNxVdfj5O9/MI94EAF9YD40Y4cw+aH/1kBDotIotpFDtxiUMR2pjUubgLd7CS1blT/jG1uQctBzc1ZhVtX3+wKbKlUWBg7sLQ/7q3sLyp0gRMj7vbSlhOJ0vk+hRyLaxER4UKv3MDKfPdHkrklL77fPkjt6dNfDKHbnDh5TbARhlaxcXVRfPm+yr3jQmFKjP1af0qqO6uMHbDB9gj3Mr8Neqqt2V4T8yxwhPcD2HnmoC7byBdkLA5C0M7Czl5qu1l1Buv3LJlGo4UhudKX12J+eO25ZZeHFx9qCzy9wZ8Acb4GqoLktvqVyd1VKzqXegcV8WpOT+gyUDJaUUCYWUcKX13286U5qZIyWQ3nvK7qSMwqa0vmNrPJlotfwwa3cV59bu/M+gpvIVw/2Ne4tsbfS2KlZThg91Tq6e1qXYJgXmG3bw8cOGr+NcaqD2uOPyeqoAHF0IAHjzhl3AOa6HFBdzbvQKV1tIqBiAXp/pZZsBw5HS4HDnlLvS++91Zwyq8GSNrEzuNbHWnZHfAhvM44VPuW+n9dURPQJmQrbUwiMtcGGFjPq97+QFGvam+2o3Ffgb9/QN+aryrGBDTuTMS73+P2z0OrAXgJSLGZcvVbvlfOzYEejphh8rAnCkEByqkOrVqyhXGI5LJXAZpDyDcV6g1vtqn4E+PEFtNdABGyUIbW6d09IdijmDw5VdDk7nFRAaafnrcoUdcukvbH9SONAfGTuRTFM49Rxuwy+FaIQUKyXjbwF4TbXGxyG0q99t1XyJIADtMYA5aO8VZGUNTUWSnMwELpYMZzApRzJuZOkbF75dYS9BHr4nai8SQbQRDhaHs3LhfSjhWF3b+BHCbmFgWyDlZsb5azasFXUHdpQeegIdVJrDYsXwY1kA2mDADANYqt7sz1lzWsEIr9MKjgbj4yXDAAY2GhCpABuk7yZDuj7QVAd+YvktIKIC03UnagFfF7H5coBVSCn3McZ2MMlWWszYWl+2ef8Rv8mBGRxYKnpKVP9kiZfRr/N8wAx2vJuR3m90JlijNALOPIfBe5/2JCzRc7Bls+UKlKTLNLZv38aGY4yhyFJUsVDGqtEnAkoQjHAQRvdQ53EkdkT3wA+PIZ2ajsvdqIlmFG2vlzYSEUej/YweM+t4giAIgiAIgiAIgiAIgiAIgiAIgiAIHOb/A1krZvO1Kn/RAAAAAElFTkSuQmCC" alt="RemoteDesk"><div class="m-app-titles"><div class="m-app-name">RemoteDesk</div><div class="m-app-tag">远程桌面控制</div></div><span class="m-ver-pill" id="mCurrentVer">v0.0.2</span></header><div class="m-card m-connect-card"><div class="m-card-eyebrow"><span class="m-dot-live"></span>快速连接</div><div class="m-card-title">控制另一台电脑</div><p class="m-card-sub">输入电脑端显示的 4 位邀请码即可直连</p><input class="code-input m-code-input" id="codeInput" maxlength="4" placeholder="0000" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="primary-btn m-connect-btn" id="btnConnect" type="button">连接电脑</button><div class="pair-hint m-sec-tip" id="pairHint">WebRTC 点对点直连 · 画面与键鼠不经服务器中转</div></div><div class="m-card m-dev-card"><div class="m-card-head"><span class="m-card-h">永久配对设备</span><span class="m-count-badge" id="mDevCount">0</span></div><div class="m-dev-empty" id="mDevEmpty">还没有永久配对记录<br><small>连接时选择「永久匹配」，断开后会自动保存在这里，下次一键直连</small></div><div class="recent-block m-recent-block" id="recentBlock" hidden><div class="recent-list" id="recentList"></div></div></div><div class="m-card m-plat-card"><div class="m-card-head"><span class="m-card-h">版本与更新</span><button type="button" class="m-ghost-btn" id="mCheckUpdate">检查更新</button></div><div class="m-info-rows"><div class="m-info-row"><span>当前 App 版本</span><b id="mCurAppVer">v0.0.2</b></div><div class="m-info-row"><span>安卓最新版 · SoftHub</span><b id="mApkLatestVer">读取中…</b><small id="mApkLatestSize"></small></div><div class="m-info-row"><span>Windows 版 · SoftHub</span><b id="mWinLatestVer">读取中…</b><small id="mWinLatestSize"></small></div></div><div class="m-upd-status" id="mUpdStatus">数据来自 SoftHub 平台 API，启动后自动同步</div></div><div class="m-home-foot">RemoteDesk · MITNC-1.1</div></div></section>
+
+  <!-- 右侧竖栏：返回 / 操作 / 键盘 / 鼠标 -->
+  <nav class="rail" id="rail" hidden>
+    <button class="rail-btn" id="railBack" type="button" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      <span>返回</span>
+    </button>
+    <button class="rail-btn active" id="railAction" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="#1b1b1b"/><circle cx="15" cy="12" r="2" fill="#1b1b1b"/><circle cx="11" cy="17" r="2" fill="#1b1b1b"/></svg>
+      <span>操作</span>
+    </button>
+    <button class="rail-btn" id="railKeyboard" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 12.5h.01M10 12.5h.01M14 12.5h.01M18 12.5h.01M8 16h8"/></svg>
+      <span>键盘</span>
+    </button>
+    <button class="rail-btn" id="railMouse" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="6"/><path d="M12 2.5v8"/><path d="M12 6v3" stroke="#16c98d" stroke-width="2"/></svg>
+      <span>鼠标</span>
+    </button>
+  </nav>
+
+  <!-- 操作面板 -->
+  <section class="sheet action-sheet" id="actionSheet" hidden>
+    <div class="device-head">
+      <div class="device-name-row">
+        <svg class="device-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2.5"/><path d="M9 20h6"/></svg>
+        <span id="deviceName">连接中…</span>
+        <span class="online-dot" id="onlineDot"></span>
+      </div>
+      <div class="latency-row" id="latencyRow">
+        <span class="signal-bars" id="signalBars" data-level="3"><i></i><i></i><i></i></span>
+        <span>网络延时：<b id="latencyMs">--</b>ms</span>
+      </div>
+    </div>
+    <div class="menu-card">
+      <button class="menu-row" id="btnWindows" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1.6"/><rect x="13" y="3" width="8" height="8" rx="1.6"/><rect x="3" y="13" width="8" height="8" rx="1.6"/><rect x="13" y="13" width="8" height="8" rx="1.6"/></svg>
+        <span>所有窗口</span>
+      </button>
+      <button class="menu-row" id="btnShowDesktop" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="13" rx="2.5"/><path d="M9 20h6M12 17v3"/></svg>
+        <span>显示桌面</span>
+      </button>
+      <button class="menu-row" id="btnQuality" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9" r="1.4"/><path d="M4.5 17l4.5-4.5 3 3 3.5-3.5 4 5"/><path d="M17 7v2M19.5 7v4M14.5 7v1.5"/></svg>
+        <span>画质</span>
+      </button>
+      <button class="menu-row" id="btnSettings" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l8.2 4.75v9.5L12 21.5l-8.2-4.75v-9.5L12 2.5Z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span>设置</span>
+      </button>
+    </div>
+    <button class="end-btn" id="btnEnd" type="button">结束远程控制</button>
+  </section>
+
+  <!-- 画质面板 -->
+  <section class="sheet sub-sheet" id="qualitySheet" hidden>
+    <div class="sub-head"><button class="back-inline" data-back="action" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg><span>画质</span></button></div>
+    <div class="quality-list" id="qualityList">
+      <button class="quality-item" data-mode="auto" type="button"><div class="q-main"><span>自动</span><small>根据网络自动调整清晰度与帧率</small></div><span class="q-check"></span></button>
+      <button class="quality-item" data-mode="smooth" type="button"><div class="q-main"><span>流畅</span></div><span class="q-check"></span></button>
+      <button class="quality-item" data-mode="hd" type="button"><div class="q-main"><span>高清</span></div><span class="q-check"></span></button>
+      <button class="quality-item" data-mode="ultra" type="button"><div class="q-main"><span>超清</span></div><span class="q-check"></span></button>
+      <button class="quality-item" data-mode="original" type="button"><div class="q-main"><span>原画</span></div><span class="q-check"></span></button>
+    </div>
+  </section>
+
+  <!-- 设置面板 -->
+  <section class="sheet sub-sheet" id="settingsSheet" hidden>
+    <div class="sub-head"><button class="back-inline" data-back="action" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg><span>设置</span></button></div>
+    <div class="setting-group">
+      <div class="setting-label">多显示屏管理</div>
+      <div class="display-list" id="displayList"><div class="setting-empty">暂无可切换的显示屏</div></div>
+    </div>
+    <div class="setting-group">
+      <div class="setting-label">防窥模式</div>
+      <div class="setting-toggle-row">
+        <div><div class="setting-name">电脑端隐私屏保</div><div class="setting-sub">开启后电脑端显示隐私屏保，远端画面不受影响</div></div>
+        <button class="switch" id="privacySwitch" type="button" role="switch" aria-checked="false"><span></span></button>
+      </div>
+    </div>
+    <div class="setting-group">
+      <div class="setting-label">操作教程</div>
+      <button class="tutorial-entry" id="btnTutorial" type="button">手势操作教程</button>
+    </div>
+  </section>
+
+  <!-- 所有窗口 -->
+  <section class="sheet sub-sheet" id="windowsSheet" hidden>
+    <div class="sub-head"><button class="back-inline" data-back="action" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg><span>所有窗口</span></button></div>
+    <div class="window-list" id="windowList"><div class="setting-empty">正在获取电脑窗口…</div></div>
+    <button class="tutorial-entry" id="btnWindowsDesktop" type="button">显示桌面</button>
+  </section>
+
+  <!-- 手势操作教程 -->
+  <section class="tutorial-overlay" id="tutorialOverlay" hidden>
+    <button class="tutorial-close" id="btnTutorialClose" type="button" aria-label="关闭">×</button>
+    <div class="tutorial-tabs">
+      <button class="t-tab active" data-ttab="touch" type="button">触屏手势操作</button>
+      <button class="t-tab" data-ttab="mouse" type="button">鼠标手势操作</button>
+    </div>
+    <div class="tutorial-body" id="tutorialBody"></div>
+    <div class="tutorial-nav" id="tutorialNav"></div>
+  </section>
+
+  <!-- 键盘面板 -->
+  <section class="keyboard-panel" id="keyboardPanel" hidden>
+    <div class="kb-head">
+      <div class="kb-tabs">
+        <button class="kb-tab" data-ktab="phone" type="button">手机键盘</button>
+        <button class="kb-tab" data-ktab="shortcut" type="button">快捷键</button>
+        <button class="kb-tab active" data-ktab="pc" type="button">电脑键盘</button>
+      </div>
+      <button class="kb-close" id="btnKbClose" type="button" aria-label="关闭">×</button>
+    </div>
+    <div class="kb-mod-row">
+      <button class="combo-toggle" id="comboMode" type="button"><span class="combo-dot"></span>组合键模式</button>
+      <button class="mod-key" data-mod="Shift" type="button">Shift</button>
+      <button class="mod-key" data-mod="Win" type="button">Win</button>
+      <button class="mod-key" data-mod="Fn" type="button">Fn</button>
+      <button class="mod-key" data-mod="Ctrl" type="button">Ctrl</button>
+      <button class="mod-key" data-mod="Alt" type="button">Alt</button>
+    </div>
+    <div class="kb-body" id="kbBody"></div>
+    <button class="kb-os-trigger" id="btnOsKeyboard" type="button">唤起手机键盘</button>
+    <input class="os-input" id="osInput" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" inputmode="text">
+  </section>
+
+  <!-- 虚拟鼠标 -->
+  <section class="mouse-widget" id="mouseWidget" hidden>
+    <div class="mouse-body" id="mouseBody">
+      <button class="wheel-up" id="wheelUp" type="button" aria-label="向上滚动"><svg viewBox="0 0 20 14" fill="currentColor"><path d="M10 1l8 11H2z"/></svg></button>
+      <button class="wheel-down" id="wheelDown" type="button" aria-label="向下滚动"><svg viewBox="0 0 20 14" fill="currentColor"><path d="M10 13L2 2h16z"/></svg></button>
+      <div class="mouse-divider"></div>
+      <div class="mouse-dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
+  </section>
+
+  <div class="toast" id="toast" hidden></div>
+<div class="m-upd-mask" id="apkUpdateModal" hidden><div class="m-upd-card"><h3 id="apkUpdTitle">发现新版本</h3><p id="apkUpdDesc">建议更新到最新版本。</p><div class="m-upd-acts"><button type="button" class="m-upd-later" id="apkUpdLater">稍后再说</button><button type="button" class="m-upd-now" id="apkUpdNow">立即更新</button></div></div></div></div>
+</div>
+
+<div id="desktopRoot" class="d-wrap" hidden>
+  <header class="d-topbar">
+    <div class="d-brand">
+      <span class="d-logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="13" rx="3"/><path d="M6.8 9.6l2.2 2-2.2 2M11 13.6h4"/></svg></span>
+      <span class="d-bname">RemoteDesk</span>
+      <span class="d-tag">网页版</span>
+      <a class="d-home" id="dHomeLink" href="/remotedesk">返回官网</a>
+    </div>
+    <div class="d-tools">
+      <div class="d-connbox" id="dConnBar">
+        <input id="dCode" class="d-code" maxlength="4" placeholder="4 位邀请码" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <button id="dBtnConnect" class="d-btn d-primary" type="button">连接电脑</button>
+      </div>
+      <span class="d-status" id="dStatus"><i id="dDot"></i><span id="dStatusText">未连接</span><em id="dLatency" class="d-lat"></em></span>
+      <label class="d-select-wrap" title="画质档位">画质
+        <select id="dQuality" class="d-select" disabled>
+          <option value="auto">自动</option>
+          <option value="smooth">流畅</option>
+          <option value="hd">高清</option>
+          <option value="ultra">超清</option>
+          <option value="original">原画</option>
+        </select>
+      </label>
+      <select id="dDisplay" class="d-select d-disp" title="切换显示屏" hidden></select>
+      <button class="d-btn" id="dBtnWindows" type="button" disabled>所有窗口</button>
+      <button class="d-btn" id="dBtnDesktop" type="button" disabled>显示桌面</button>
+      <button class="d-btn" id="dBtnPrivacy" type="button" disabled>隐私屏</button>
+      <button class="d-btn" id="dBtnFull" type="button">全屏</button>
+      <button class="d-btn d-switch" id="dSwitchMobile" type="button" title="切换到手机触屏界面">手机版界面</button>
+      <button class="d-btn d-danger" id="dBtnEnd" type="button" hidden>结束控制</button>
+    </div>
+  </header>
+
+  <main class="d-stage" id="dStage">
+    <video id="dVideo" autoplay playsinline></video>
+    <div class="d-placeholder" id="dPlaceholder">
+      <div class="d-pcard">
+        <div class="d-picon"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="8" width="38" height="26" rx="6"/><path d="M17 40h14M24 34v6"/><path d="M16 21h14M25 17l5 4-5 4" stroke="#43d8a0"/></svg></div>
+        <h2>在电脑浏览器里远程另一台电脑</h2>
+        <p>输入被控电脑上的 <b>4 位邀请码</b>，即可通过 WebRTC 点对点直连操控桌面，无需安装浏览器插件。画面与键鼠不经过服务器中转。</p>
+        <div class="d-pfeatures"><span>鼠标左右键与滚轮</span><span>键盘直接输入</span><span>五档画质调节</span><span>多窗口切换</span></div>
+        <div class="d-precent" id="dRecentBlock" hidden>
+          <div class="d-rtitle">最近连接（点击直连）</div>
+          <div class="d-rlist" id="dRecentList"></div>
+        </div>
+        <div class="d-pactions">
+          <a class="d-dl" id="dWinDownload" href="#">下载 Windows 被控端</a>
+          <button class="d-plain" id="dTryMobile" type="button">看看手机触屏界面 →</button>
+        </div>
+      </div>
+    </div>
+    <section class="d-pop" id="dWinPop" hidden>
+      <div class="d-poph"><b>远程电脑上的窗口</b><button type="button" id="dWinClose" aria-label="关闭">×</button></div>
+      <div class="d-wlist" id="dWinList"><div class="d-empty">正在获取电脑窗口…</div></div>
+    </section>
+  </main>
+
+  <footer class="d-footbar">
+    <span>左键单击 · 右键菜单 · 滚轮滚动 · 键盘与组合键直接同步到远端电脑</span>
+    <span class="d-mode-note" id="dModeNote">电脑桌面模式 · 若需触控手势可切到手机版界面</span>
+  </footer>
+  <div class="d-toast" id="dToast" hidden></div>
+</div>
+
+<script>
+window.CloudClient = class CloudClient {
+  constructor() {
+    const qs = new URLSearchParams(location.search);
+    this.shareCode = qs.get('sharecode') || 'EVBZ4EXBZK';
+    this.isApk = location.protocol === 'file:' || (window.Android && typeof window.Android.getPlatform === 'function');
+    this.origin = this.isApk ? 'https://softhub-rj.app.workbuddy.host' : location.origin;
+    this.prefix = '/api/rd';
+  }
+  url(path, query = {}) {
+    const clean = String(path).replace(/^\/api/, '');
+    const u = new URL(this.origin + this.prefix + clean);
+    for (const [k, v] of Object.entries(query || {})) {
+      if (v !== undefined && v !== null) u.searchParams.set(k, String(v));
+    }
+    u.searchParams.set('sharecode', this.shareCode);
+    return u.toString();
+  }
+  async call(method, path, { body, query, signal, timeout = 30000 } = {}) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeout);
+    const onAbort = () => ctrl.abort();
+    if (signal) {
+      if (signal.aborted) ctrl.abort();
+      else signal.addEventListener('abort', onAbort, { once: true });
+    }
+    try {
+      const res = await fetch(this.url(path, query), {
+        method,
+        headers: body ? { 'Content-Type': 'application/json' } : {},
+        body: body ? JSON.stringify(body) : undefined,
+        signal: ctrl.signal,
+        credentials: 'omit',
+      });
+      let json;
+      try { json = await res.json(); } catch (_) { throw new Error('云端返回异常 (' + res.status + ')'); }
+      if (!res.ok || json.ok === false) throw new Error(json.error || ('云端请求失败 (' + res.status + ')'));
+      return json;
+    } catch (e) {
+      if (e.name === 'AbortError') throw new Error('云端连接超时，请检查网络');
+      if (e instanceof TypeError) throw new Error('无法连接云端匹配服务，请检查网络');
+      throw e;
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
+    }
+  }
+  health() { return this.call('GET', '/api/health'); }
+  verifyCode(body) { return this.call('POST', '/api/pair/verify', { body }); }
+  confirm(body) { return this.call('POST', '/api/pair/confirm', { body }); }
+  quick(body) { return this.call('POST', '/api/pair/quick', { body }); }
+  release(body) { return this.call('POST', '/api/pair/release', { body, timeout: 8000 }); }
+  postSignal(body) { return this.call('POST', '/api/signal', { body, timeout: 15000 }); }
+  getSignal(query, signal) { return this.call('GET', '/api/signal', { query, signal, timeout: 28000 }); }
+};
+
+(function(){
+  const qs = new URLSearchParams(location.search);
+  window.__RD_QUERY_SC = qs.get('sharecode') || 'EVBZ4EXBZK';
+  window.CLIENT_NAME = (window.Android && location.protocol === 'file:') ? 'Android' : '网页端';
+  const isApk = location.protocol === 'file:' || (window.Android && typeof window.Android.getPlatform === 'function');
+  function detectAuto(){
+    const ua = navigator.userAgent || '';
+    if (/Android|iPhone|iPad|iPod|Mobile|HarmonyOS|OpenHarmony/i.test(ua)) return 'mobile';
+    const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    if (coarse && window.innerWidth <= 960) return 'mobile';
+    if (window.innerWidth <= 640) return 'mobile';
+    return 'desktop';
+  }
+  function currentMode(){
+    const m = qs.get('mode');
+    if (m === 'mobile' || m === 'desktop') return m;
+    if (isApk) return 'mobile';
+    return detectAuto();
+  }
+  window.__rdSwitchMode = function(mode){
+    const u = new URL(location.href);
+    if (mode === 'mobile') u.searchParams.set('mode', 'mobile');
+    else u.searchParams.set('mode', 'desktop');
+    location.href = u.toString();
+  };
+  window.__rdMode = currentMode();
+  window.__rdIsApk = isApk;
+})();
+</script>
+<script>
+'use strict';
+
+const DEFAULT_STUN = [
+  'stun:stun.miwifi.com:3478',
+  'stun:stun.qq.com:3478',
+  'stun:stun.cloudflare.com:3478',
+];
+// 公共 TURN 仅作 NAT 打洞失败时的中继兜底（ICE 自动优先直连，直连通就不会走中继）
+const DEFAULT_TURN = [
+  { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turns:openrelay.metered.ca:443'], username: 'openrelayproject', credential: 'openrelayproject' },
+];
+
+class RemoteSession {
+  constructor(opts) {
+    this.cloud = opts.cloud;
+    this.config = opts.config;
+    this.role = opts.role;            // 'host' | 'controller'
+    this.localStream = opts.localStream || null;
+    this.onState = opts.onState || (() => {});
+    this.onTrack = opts.onTrack || (() => {});
+    this.onData = opts.onData || (() => {});
+    this.onFeedback = opts.onFeedback || (() => {});
+    this.onDirective = opts.onDirective || (() => {});
+    this.onControl = opts.onControl || (() => {});
+    this.quality = opts.quality || null;
+
+    this.pc = null;
+    this.active = false;
+    this.makingOffer = false;
+    this.ignoreOffer = false;
+    this.isSettingRemoteAnswerPending = false;
+    this.reliable = null;
+    this.unreliable = null;
+    this.signalAbort = null;
+    this.session = null;
+    this.statsPoll = null;
+    this.lastFeedbackSent = 0;
+    this.sid = '';
+    this.peerSid = '';
+    this.pendingIce = [];
+    this.lastOfferSentAt = 0;
+    this.lastHelloBeatAt = 0;
+    this.lastHelloOfferAt = 0;
+    this.negTimer = null;
+  }
+
+  buildIceServers() {
+    const list = DEFAULT_STUN.map((urls) => ({ urls }));
+    for (const t of DEFAULT_TURN) list.push({ urls: t.urls.slice(), username: t.username, credential: t.credential });
+    const c = this.config || {};
+    if (c.turnUrl) {
+      list.push({ urls: c.turnUrl, username: c.turnUser || '', credential: c.turnPass || '' });
+    }
+    return list;
+  }
+
+  async start(session) {
+    this.session = { ...session, deviceId: session.deviceId || this.config?.deviceId || '' };
+    const deviceId = this.session.deviceId;
+    const peerDeviceId = this.session.peerDeviceId || '';
+    this.polite = (this.role === 'controller'); // host 主动发 offer（impolite），controller 为 polite（标准完美协商）
+    this.sid = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    this.peerSid = '';
+    this.pendingIce = [];
+    this.lastOfferSentAt = 0;
+    this.lastHelloBeatAt = 0;
+    this.lastHelloOfferAt = 0;
+    this.active = true;
+    this.startedAt = Date.now();
+
+    this.setupPc();
+
+    this.signalAbort = new AbortController();
+    this.signalLoop();
+    clearInterval(this.negTimer);
+    this.negTimer = setInterval(() => { this.negotiationTick().catch(() => {}); }, 1500);
+    if (this.quality) {
+      const sender = this.pc.getSenders().find((s) => s.track && s.track.kind === 'video');
+      this.quality.attach(this.pc, sender || null, sender?.track || null);
+    }
+    // 通知对端已上线，可立即开始协商
+    await this.post('hello', { role: this.role, deviceName: this.config?.deviceName });
+    return this;
+  }
+
+  setupPc() {
+    const pc = new RTCPeerConnection({
+      iceServers: this.buildIceServers(),
+      iceCandidatePoolSize: 8,
+      bundlePolicy: 'max-bundle',
+      rtcpMuxPolicy: 'require',
+    });
+    this.pc = pc;
+    this.onState('connecting');
+
+    pc.onicecandidate = ({ candidate }) => {
+      if (candidate && this.active) {
+        this.post('ice', candidate.toJSON()).catch(() => {});
+      }
+    };
+    pc.onconnectionstatechange = () => {
+      const s = pc.connectionState;
+      if (s === 'connected') this.onState('connected');
+      else if (s === 'disconnected' || s === 'failed' || s === 'closed') {
+        if (this.active) this.onState('failed', s);
+      }
+    };
+    pc.oniceconnectionstatechange = () => {
+      if (pc.iceConnectionState === 'failed' && this.active) {
+        try { pc.restartIce(); } catch (_) {}
+        this.lastOfferSentAt = 0; // 允许下一次 tick 立即补发新 offer 重新收集候选
+      }
+    };
+    pc.ontrack = (ev) => {
+      if (ev.streams && ev.streams[0]) this.onTrack(ev.streams[0]);
+    };
+    pc.ondatachannel = (ev) => this.bindChannel(ev.channel);
+    pc.onnegotiationneeded = async () => {
+      if (!this.active) return;
+      try {
+        this.makingOffer = true;
+        this.lastOfferSentAt = Date.now();
+        await pc.setLocalDescription();
+        if (this.active && pc.localDescription) await this.post('offer', pc.localDescription);
+      } catch (e) {
+        console.warn('[rtc] negotiation failed', e.message);
+      } finally {
+        this.makingOffer = false;
+      }
+    };
+
+    if (this.role === 'host') {
+      // 被控端创建数据通道与视频轨道，主动发起 Offer
+      this.bindChannel(pc.createDataChannel('input', { ordered: true }));
+      this.bindChannel(pc.createDataChannel('move', { ordered: false, maxRetransmits: 0 }));
+      if (this.localStream) {
+        for (const track of this.localStream.getVideoTracks()) {
+          track.contentHint = 'detail'; // 优化屏幕文字锐度
+          pc.addTrack(track, this.localStream);
+          this.applyCodecPreference();
+        }
+      }
+    }
+    return pc;
+  }
+
+  // 延迟极高或 ICE 失败时重建连接
+  async reconnect(notifyPeer = true) {
+    if (!this.session || !this.active) return;
+    if (notifyPeer) {
+      try { await this.post('reconnect', { reason: 'high-latency' }); } catch (_) {}
+    }
+    this.sid = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    this.peerSid = '';
+    this.pendingIce = [];
+    this.lastOfferSentAt = 0;
+    if (this.pc) { try { this.pc.close(); } catch (_) {} }
+    this.pc = null;
+    this.reliable = null;
+    this.unreliable = null;
+    this.makingOffer = false;
+    this.ignoreOffer = false;
+    this.isSettingRemoteAnswerPending = false;
+    await new Promise((r) => setTimeout(r, 250));
+    if (!this.active) return;
+    this.setupPc();
+    if (this.quality) {
+      const sender = this.pc.getSenders().find((s) => s.track && s.track.kind === 'video');
+      this.quality.attach(this.pc, sender || null, sender?.track || null);
+    }
+    await this.post('hello', { role: this.role, deviceName: this.config?.deviceName });
+  }
+
+  applyCodecPreference() {
+    try {
+      const transceivers = this.pc.getTransceivers().filter(t => !t.stopped && t.sender);
+      if (!transceivers.length || typeof transceivers[0].setCodecPreferences !== 'function') return;
+      const codecs = RTCRtpSender.getCapabilities('video')?.codecs || [];
+      const pref = (this.config?.codec || 'auto').toUpperCase();
+      const order = pref === 'auto' ? ['H264', 'VP9', 'VP8'] : [pref, 'H264', 'VP9', 'VP8'];
+      const isHighH264 = (c) => {
+        if (!c.mimeType.toUpperCase().endsWith('/H264')) return false;
+        const m = (c.sdpFmtpLine || '').match(/profile-level-id=([0-9a-fA-F]{6})/);
+        // 0x64/0x4D 为 High/Main profile（CABAC 压缩文字边缘更锐利），排除 0x42 Baseline 优先
+        if (!m) return true;
+        const p = parseInt(m[1].slice(0, 2), 16);
+        return p !== 0x42;
+      };
+      const sorted = [];
+      for (const name of order) {
+        const group = codecs.filter(c => c.mimeType.toUpperCase().endsWith('/' + name));
+        // 同编码下 High/Main profile 排最前，其余保持原顺序
+        group.sort((a, b) => Number(isHighH264(b)) - Number(isHighH264(a)));
+        for (const c of group) if (!sorted.includes(c)) sorted.push(c);
+      }
+      for (const c of codecs) if (!sorted.includes(c)) sorted.push(c);
+      for (const t of transceivers) t.setCodecPreferences(sorted);
+    } catch (e) {
+      console.warn('[rtc] codec preference skipped:', e.message);
+    }
+  }
+
+  bindChannel(ch) {
+    if (ch.label === 'move') this.unreliable = ch;
+    else this.reliable = ch;
+    ch.onmessage = (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch (_) { return; }
+      if (msg.kind === 'feedback') this.onFeedback(msg.data);
+      else if (msg.kind === 'directive') this.onDirective(msg.data);
+      else if (msg.kind === 'control') this.onControl(msg.data);
+      else this.onData(msg);
+    };
+    ch.onopen = () => this.onState(this.pc?.connectionState === 'connected' ? 'connected' : 'channel-open');
+  }
+
+  async post(type, data) {
+    if (!this.active || !this.session) return;
+    const { pairId, longCode, deviceId } = this.session;
+    return this.cloud.postSignal({ pairId, longCode, from: deviceId, type, data, sid: this.sid });
+  }
+
+  // 未连通期间定期心跳与补发 offer：防止首次 offer/answer 丢失导致永久卡死
+  async negotiationTick() {
+    if (!this.active || !this.pc || !this.session) return;
+    const pc = this.pc;
+    if (pc.connectionState === 'connected' || pc.connectionState === 'closed') return;
+    const now = Date.now();
+    if (now - this.lastHelloBeatAt > 4000) {
+      this.lastHelloBeatAt = now;
+      await this.post('hello', { role: this.role, deviceName: this.config?.deviceName }).catch(() => {});
+    }
+    if (this.role === 'host' && !this.makingOffer && (pc.signalingState === 'stable' || pc.signalingState === 'have-local-offer')) {
+      if (now - this.lastOfferSentAt > 3500 && now - this.startedAt > 1500) {
+        await this.sendOfferNow(pc.signalingState === 'stable');
+      }
+    }
+  }
+
+  async sendOfferNow(createNew) {
+    if (!this.pc || !this.active || this.makingOffer) return;
+    const pc = this.pc;
+    try {
+      this.makingOffer = true;
+      this.lastOfferSentAt = Date.now();
+      if (createNew || !pc.localDescription) {
+        if (pc.signalingState === 'have-local-offer' && !createNew) {
+          // already have pending local offer, just re-post below
+        } else {
+          await pc.setLocalDescription();
+        }
+      }
+      if (this.active && pc.localDescription) await this.post('offer', pc.localDescription);
+    } catch (e) {
+      // non-fatal, next tick retries
+    } finally {
+      this.makingOffer = false;
+    }
+  }
+
+  async flushIce() {
+    if (!this.pc || !this.pc.remoteDescription || !this.pc.remoteDescription.type) return;
+    const list = this.pendingIce.splice(0);
+    for (const c of list) {
+      try { await this.pc.addIceCandidate(c); } catch (_) {}
+    }
+  }
+
+  async signalLoop() {
+    const abort = this.signalAbort;
+    const { pairId, longCode, deviceId } = this.session;
+    while (this.active && !abort.signal.aborted) {
+      try {
+        const res = await this.cloud.getSignal({ pairId, longCode, deviceId, wait: 20 }, abort.signal);
+        if (!this.active) break;
+        for (const m of res.messages || []) {
+          if (m.from && m.from === deviceId) continue;
+          if (!m.sid && m.ts && this.startedAt && Number(m.ts) < this.startedAt - 8000) continue;
+          await this.handleSignal(m);
+        }
+      } catch (e) {
+        if (!this.active || abort.signal.aborted) break;
+        console.warn('[rtc] signal poll error:', e.message);
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+    }
+  }
+
+  async handleSignal(m) {
+    if (!this.pc || !this.active) return;
+    const pc = this.pc;
+    if (!m || !m.type) return;
+    if (m.from && m.from === this.session.deviceId) return;
+
+    // 会话编号隔离：丢弃上一轮连接残留的 answer/ice；对端重启连接时（新 hello/offer）跟随新会话
+    const msgSid = typeof m.sid === 'string' ? m.sid : '';
+    if (msgSid) {
+      if (!this.peerSid) this.peerSid = msgSid;
+      else if (msgSid !== this.peerSid) {
+        if ((m.type === 'hello' || m.type === 'offer') && pc.connectionState !== 'connected') {
+          this.peerSid = msgSid;
+          this.pendingIce = [];
+        } else {
+          return;
+        }
+      }
+    }
+
+    try {
+      if (m.type === 'hello') {
+        if (this.role === 'host' && !this.makingOffer && pc.connectionState !== 'connected' &&
+            (pc.signalingState === 'stable' || pc.signalingState === 'have-local-offer')) {
+          const now = Date.now();
+          if (!this.lastHelloOfferAt || now - this.lastHelloOfferAt > 3000) {
+            this.lastHelloOfferAt = now;
+            await this.sendOfferNow(pc.signalingState === 'stable');
+          }
+        }
+      } else if (m.type === 'offer' || m.type === 'answer') {
+        const desc = m.data;
+        if (!desc || !desc.type) return;
+        if (desc.type === 'answer' && pc.signalingState !== 'have-local-offer') return; // 忽略迟到/重复 answer
+        const readyForOffer = !this.makingOffer && (pc.signalingState === 'stable' || this.isSettingRemoteAnswerPending);
+        const offerCollision = desc.type === 'offer' && !readyForOffer;
+        this.ignoreOffer = !this.polite && offerCollision;
+        if (this.ignoreOffer) return;
+        this.isSettingRemoteAnswerPending = desc.type === 'answer';
+        try {
+          await pc.setRemoteDescription(desc);
+        } finally {
+          this.isSettingRemoteAnswerPending = false;
+        }
+        if (desc.type === 'offer') {
+          await pc.setLocalDescription();
+          if (this.active && pc.localDescription) await this.post('answer', pc.localDescription);
+        }
+        await this.flushIce();
+      } else if (m.type === 'ice') {
+        if (!m.data || !m.data.candidate) return;
+        if (!pc.remoteDescription || !pc.remoteDescription.type) {
+          this.pendingIce.push(m.data);
+          if (this.pendingIce.length > 256) this.pendingIce.shift();
+        } else {
+          try { await pc.addIceCandidate(m.data); } catch (_) { /* 忽略已失效的旧候选 */ }
+        }
+      } else if (m.type === 'bye') {
+        this.onState('remote-bye');
+      } else if (m.type === 'quality') {
+        this.onDirective(m.data);
+      } else if (m.type === 'reconnect') {
+        this.reconnect(false).catch(() => {});
+      }
+    } catch (e) {
+      console.warn('[rtc] handle signal', m.type, e.message);
+    }
+  }
+
+  sendInput(cmd, unreliable = false) {
+    const ch = unreliable ? this.unreliable : this.reliable;
+    if (ch && ch.readyState === 'open') {
+      try { ch.send(JSON.stringify(cmd)); } catch (_) {}
+    }
+  }
+
+  sendControl(data) {
+    const ch = this.reliable;
+    if (ch && ch.readyState === 'open') {
+      try { ch.send(JSON.stringify({ kind: 'control', data })); return true; } catch (_) {}
+    }
+    return false;
+  }
+
+  sendFeedback(data) {
+    const now = Date.now();
+    if (now - this.lastFeedbackSent < 1200) return;
+    this.lastFeedbackSent = now;
+    const ch = this.reliable;
+    if (ch && ch.readyState === 'open') {
+      try { ch.send(JSON.stringify({ kind: 'feedback', data })); } catch (_) {}
+    }
+  }
+
+  async stop() {
+    if (!this.active) return;
+    // 先发 bye（限 1.5 秒，不阻塞本地关闭），再置 inactive 并中止信令长轮询
+    const byePromise = this.post('bye', {}).catch(() => {});
+    await Promise.race([byePromise, new Promise((r) => setTimeout(r, 1500))]);
+    this.active = false;
+    clearInterval(this.negTimer);
+    this.negTimer = null;
+    this.pendingIce = [];
+    if (this.signalAbort) this.signalAbort.abort();
+    if (this.quality) this.quality.detach();
+    if (this.pc) {
+      try { this.pc.close(); } catch (_) {}
+      this.pc = null;
+    }
+    this.reliable = null;
+    this.unreliable = null;
+  }
+}
+
+window.RemoteSession = RemoteSession;
+
+</script>
+<script>
+if (window.__rdMode === 'mobile') {
+  document.getElementById('mobileRoot').hidden = false;
+  'use strict';
+
+const $ = (id) => document.getElementById(id);
+const STORE_KEY = 'remotedesk.mobile.v1';
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch (_) { saved = {}; }
+if (!saved.deviceId) {
+  saved.deviceId = 'mob_' + [...crypto.getRandomValues(new Uint8Array(10))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  localStorage.setItem(STORE_KEY, JSON.stringify(saved));
+}
+
+const S = {
+  cloud: new CloudClient(),
+  deviceId: saved.deviceId,
+  session: null,
+  rtc: null,
+  connected: false,
+  quality: saved.quality || 'auto',
+  privacy: false,
+  displays: [],
+  activeDisplay: 0,
+  latency: 0,
+  badCount: 0,
+  pingSeq: 0,
+  pingTimer: null,
+  panel: null,
+  combo: false,
+  latched: new Set(),
+  kbTab: 'pc',
+  tutorialTab: 'touch',
+  tutorialPage: 0,
+};
+
+function toast(msg, error = false) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.className = 'toast' + (error ? ' error' : '');
+  el.hidden = false;
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { el.hidden = true; }, 3200);
+}
+
+function setLatency(ms) {
+  S.latency = ms;
+  $('latencyMs').textContent = String(Math.round(ms));
+  const bars = $('signalBars');
+  // 3格绿：低延迟；2格黄：中等；1格红：较高；极高时中断重连
+  let level = 3;
+  if (ms > 600) level = 0;
+  else if (ms > 300) level = 1;
+  else if (ms > 120) level = 2;
+  bars.dataset.level = String(level);
+  if (ms > 600) {
+    S.badCount++;
+    if (S.badCount >= 3) {
+      S.badCount = 0;
+      toast('网络延迟极高，正在中断重连', true);
+      S.rtc?.sendControl({ type: 'reconnect', reason: 'high-latency' });
+      S.rtc?.reconnect(true).catch(() => {});
+    }
+  } else {
+    S.badCount = 0;
+  }
+}
+
+function startPingLoop() {
+  clearInterval(S.pingTimer);
+  const ping = () => {
+    if (!S.connected || !S.rtc) return;
+    const id = ++S.pingSeq;
+    const sent = S.rtc.sendControl({ type: 'ping', id, clientTime: Date.now() });
+    if (!sent && S.rtc.pc) {
+      S.rtc.pc.getStats().then((stats) => {
+        let rtt = 0;
+        stats.forEach((s) => {
+          if (s.type === 'candidate-pair' && s.state === 'succeeded' && typeof s.currentRoundTripTime === 'number') {
+            rtt = s.currentRoundTripTime * 1000;
+          }
+        });
+        if (rtt > 0) setLatency(rtt);
+      }).catch(() => {});
+    }
+  };
+  ping();
+  S.pingTimer = setInterval(ping, 1500);
+}
+
+function panelVisible() {
+  return ['action', 'quality', 'settings', 'windows'].includes(S.panel);
+}
+
+function openPanel(name) {
+  S.panel = name;
+  for (const key of ['action', 'quality', 'settings', 'windows']) {
+    $('actionSheet').hidden = key !== name;
+    $(key + 'Sheet').hidden = key !== name;
+  }
+  $('railBack').hidden = !panelVisible();
+  $('railAction').classList.toggle('active', name === 'action');
+  $('railKeyboard').classList.toggle('active', name === 'keyboard');
+  $('railMouse').classList.toggle('active', name === 'mouse');
+  $('keyboardPanel').hidden = name !== 'keyboard';
+  $('mouseWidget').hidden = name !== 'mouse';
+  if (name !== 'keyboard') $('osInput').blur();
+  if (name === 'windows') S.rtc?.sendControl({ type: 'getWindows' });
+  if (name === 'settings') S.rtc?.sendControl({ type: 'getDisplays' });
+}
+
+function renderQuality() {
+  document.querySelectorAll('.quality-item').forEach((el) => {
+    el.classList.toggle('selected', el.dataset.mode === S.quality);
+  });
+}
+
+function renderDisplays() {
+  const box = $('displayList');
+  box.innerHTML = '';
+  if (!S.displays || S.displays.length <= 1) {
+    const div = document.createElement('div');
+    div.className = 'setting-empty';
+    div.textContent = '暂无可切换的显示屏';
+    box.appendChild(div);
+    return;
+  }
+  S.displays.forEach((d) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'display-item' + (d.index === S.activeDisplay ? ' active' : '');
+    btn.textContent = `${d.label || '显示器 ' + (d.index + 1)} · ${d.size.width}×${d.size.height}`;
+    btn.onclick = () => {
+      S.activeDisplay = d.index;
+      S.rtc?.sendControl({ type: 'setDisplay', index: d.index });
+      renderDisplays();
+      toast('已切换显示屏');
+    };
+    box.appendChild(btn);
+  });
+}
+
+function renderWindows(list) {
+  const box = $('windowList');
+  box.innerHTML = '';
+  if (!list || !list.length) {
+    const div = document.createElement('div');
+    div.className = 'setting-empty';
+    div.textContent = '暂无可切换的窗口';
+    box.appendChild(div);
+    return;
+  }
+  list.forEach((w) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'window-item';
+    btn.textContent = w.title;
+    btn.onclick = () => {
+      S.rtc?.sendControl({ type: 'activateWindow', hwnd: w.hwnd });
+      toast('已切换到：' + w.title);
+      openPanel(null);
+    };
+    box.appendChild(btn);
+  });
+}
+
+function handleControl(msg) {
+  if (!msg || !msg.type) return;
+  if (msg.type === 'pong') {
+    const rtt = Date.now() - Number(msg.clientTime || Date.now());
+    setLatency(Math.max(1, rtt));
+  } else if (msg.type === 'displays') {
+    S.displays = msg.data || [];
+    S.activeDisplay = msg.active || 0;
+    renderDisplays();
+  } else if (msg.type === 'windows') {
+    renderWindows(msg.data || []);
+  } else if (msg.type === 'qualityAck') {
+    S.quality = msg.mode || S.quality;
+    saved.quality = S.quality;
+    localStorage.setItem(STORE_KEY, JSON.stringify(saved));
+    renderQuality();
+  } else if (msg.type === 'privacyState') {
+    S.privacy = Boolean(msg.on);
+    $('privacySwitch').classList.toggle('on', S.privacy);
+    $('privacySwitch').setAttribute('aria-checked', String(S.privacy));
+  } else if (msg.type === 'reconnecting') {
+    toast('网络延迟过高，正在中断重连', true);
+    setLatency(0);
+  }
+}
+
+function onRtcState(st) {
+  if (st === 'connected' || st === 'channel-open') {
+    clearTimeout(connectWatchdog); connectWatchdog = null;
+    S.connectingPairId = null;
+    setConnectBanner('');
+    S.connected = true;
+    $('pairScreen').hidden = true;
+    $('rail').hidden = false;
+    $('onlineDot').style.background = 'var(--green)';
+    openPanel('action');
+    startPingLoop();
+    S.rtc?.sendControl({ type: 'getDisplays' });
+  } else if (st === 'failed') {
+    S.connected = false;
+    setLatency(999);
+    toast('P2P 直连中断，正在重连', true);
+    S.rtc?.reconnect(true).catch(() => {});
+  } else if (st === 'remote-bye') {
+    toast('电脑端已结束远程控制');
+    endSession(false);
+  }
+}
+
+let connectWatchdog = null;
+let connectBannerEl = null;
+function setConnectBanner(text, isError = false) {
+  const ps = $('pairScreen');
+  if (!ps) return;
+  if (!connectBannerEl || !connectBannerEl.parentNode) {
+    connectBannerEl = document.createElement('div');
+    connectBannerEl.id = 'mConnectBanner';
+    ps.insertBefore(connectBannerEl, ps.firstChild);
+  }
+  connectBannerEl.style.cssText = 'margin:0 0 14px;padding:12px 14px;border-radius:14px;font-size:13px;line-height:1.5;text-align:left;'
+    + (text ? '' : 'display:none;')
+    + (isError
+      ? 'background:rgba(210,55,55,.2);color:#ff9c9c;border:1px solid rgba(255,110,110,.4);'
+      : 'background:rgba(48,118,255,.2);color:#9cc6ff;border:1px solid rgba(96,158,255,.4);');
+  connectBannerEl.textContent = text || '';
+}
+
+function resetConnectUi(msg = '', isError = false) {
+  clearTimeout(connectWatchdog); connectWatchdog = null;
+  S.connectingPairId = null;
+  setConnectBanner(msg, isError);
+  document.querySelectorAll('.recent-item').forEach((b) => { b.disabled = false; });
+  document.querySelectorAll('.m-dev-sub').forEach((s) => { s.textContent = '永久配对 · 点击一键直连'; });
+}
+
+async function beginSession(conf) {
+  stopSession();
+  S.session = { ...conf, deviceId: S.deviceId };
+  S.connectingPairId = conf.pairId || 'connecting';
+  setConnectBanner('正在连接「' + (conf.peerDeviceName || '远程电脑') + '」… 请保持电脑端 RemoteDesk 处于打开状态');
+  $('deviceName').textContent = conf.peerDeviceName || '远程电脑';
+  $('onlineDot').style.background = 'var(--yellow)';
+  $('latencyMs').textContent = '--';
+  $('signalBars').dataset.level = '0';
+  S.rtc = new RemoteSession({
+    cloud: S.cloud,
+    config: { deviceId: S.deviceId, deviceName: CLIENT_NAME },
+    role: 'controller',
+    localStream: null,
+    onState: onRtcState,
+    onTrack: (stream) => { $('remoteVideo').srcObject = stream; },
+    onControl: handleControl,
+  });
+  try {
+    await S.rtc.start(S.session);
+  } catch (e) {
+    stopSession();
+    resetConnectUi('启动连接失败：' + e.message, true);
+    throw e;
+  }
+  // 20 秒连接看门狗：超时自动释放本地会话并给出明确原因，绝不无限干等
+  clearTimeout(connectWatchdog);
+  connectWatchdog = setTimeout(async () => {
+    if (!S.connected && S.connectingPairId) {
+      const old = S.session;
+      stopSession();
+      S.session = null;
+      resetConnectUi('连接超时：电脑未响应或未建立直连。请确认电脑端 RemoteDesk 已打开并登录同一网络后重试。', true);
+      toast('连接超时，未进入远程画面', true);
+      renderRecent();
+      if (old?.pairId) {
+        try { await S.cloud.release({ pairId: old.pairId, longCode: old.longCode, deviceId: S.deviceId }); } catch (_) {}
+      }
+    }
+  }, 20000);
+  if (conf.mode === 'permanent') {
+    saved.recent = [{
+      pairId: conf.pairId, peerDeviceId: conf.peerDeviceId,
+      peerDeviceName: conf.peerDeviceName, longCode: conf.longCode,
+      role: 'controller',
+    }, ...(saved.recent || []).filter((x) => x.pairId !== conf.pairId)].slice(0, 5);
+    localStorage.setItem(STORE_KEY, JSON.stringify(saved));
+  }
+  renderRecent();
+}
+
+function stopSession() {
+  clearTimeout(connectWatchdog); connectWatchdog = null;
+  clearInterval(S.pingTimer);
+  S.connected = false;
+  if (S.rtc) { S.rtc.stop(); S.rtc = null; }
+  S.privacy = false;
+  S.displays = [];
+  S.badCount = 0;
+}
+
+async function endSession(release = true) {
+  const session = S.session;
+  stopSession();
+  S.session = null;
+  $('remoteVideo').srcObject = null;
+  $('pairScreen').hidden = false;
+  $('rail').hidden = true;
+  closePanels();
+  $('tutorialOverlay').hidden = true;
+  S.connectingPairId = null;
+  setConnectBanner('');
+  renderRecent();
+  if (release && session?.pairId) {
+    try { await S.cloud.release({ pairId: session.pairId, longCode: session.longCode, deviceId: S.deviceId }); } catch (_) {}
+  }
+  toast('已结束远程控制');
+}
+
+async function verifyAndConnect() {
+  const code = $('codeInput').value.trim().toUpperCase();
+  if (!/^[2-9A-HJ-NP-Z0-9]{4}$/.test(code)) { toast('请输入 4 位数字+字母邀请码', true); return; }
+  const btn = $('btnConnect');
+  btn.disabled = true;
+  btn.textContent = '连接中…';
+  try {
+    const v = await S.cloud.verifyCode({ code, deviceId: S.deviceId, deviceName: CLIENT_NAME });
+    if (!/^[a-f0-9]{64,256}$/i.test(v.longCode || '')) throw new Error('云端下发的长码格式不正确');
+    const conf = await S.cloud.confirm({
+      deviceId: S.deviceId,
+      longCode: v.longCode,
+      deviceName: CLIENT_NAME,
+    });
+    $('codeInput').value = '';
+    await beginSession({
+      pairId: conf.pairId,
+      longCode: v.longCode,
+      peerDeviceId: conf.peerDeviceId || v.hostDeviceId,
+      peerDeviceName: conf.peerDeviceName || v.hostDeviceName || '远程电脑',
+      mode: conf.mode || v.mode,
+    });
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '连接电脑';
+  }
+}
+
+function renderRecent() {
+  const list = saved.recent || [];
+  $('recentBlock').hidden = !list.length;
+  if ($('mDevCount')) $('mDevCount').textContent = String(list.length);
+  if ($('mDevEmpty')) $('mDevEmpty').style.display = list.length ? 'none' : '';
+  const box = $('recentList');
+  box.innerHTML = '';
+  list.forEach((p) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'm-dev-item';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'recent-item';
+    const name = document.createElement('span');
+    name.className = 'm-dev-name';
+    name.textContent = p.peerDeviceName || '已配对电脑';
+    const sub = document.createElement('span');
+    sub.className = 'm-dev-sub';
+    sub.textContent = '永久配对 · 点击一键直连';
+    btn.appendChild(name);
+    btn.appendChild(sub);
+    btn.onclick = async () => {
+      // 防连击：正在连接时绝不反复 stopSession 重建 WebRTC（反复重连正是之前点几十下进不去的原因之一）
+      if (S.connectingPairId) { toast('正在连接电脑，请稍候…'); return; }
+      if (S.connected) { toast('已在远程控制中'); return; }
+      btn.disabled = true;
+      sub.textContent = '正在连接…';
+      toast('正在请求电脑连接…');
+      try {
+        const conf = await S.cloud.quick({
+          pairId: p.pairId, longCode: p.longCode, peerDeviceId: p.peerDeviceId || '',
+          deviceId: S.deviceId, deviceName: CLIENT_NAME,
+        });
+        await beginSession({
+          ...conf, pairId: p.pairId, longCode: p.longCode,
+          peerDeviceId: conf.peerDeviceId || p.peerDeviceId, peerDeviceName: conf.peerDeviceName || p.peerDeviceName,
+          mode: 'permanent',
+        });
+        if (S.connectingPairId) sub.textContent = '连接握手中…';
+      } catch (e) {
+        resetConnectUi('连接失败：' + e.message, true);
+        toast(e.message, true);
+      } finally { btn.disabled = false; }
+    };
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'm-dev-del';
+    del.setAttribute('aria-label', '移除记录');
+    del.textContent = '×';
+    del.onclick = (ev) => {
+      ev.stopPropagation();
+      saved.recent = (saved.recent || []).filter((x) => x.pairId !== p.pairId);
+      localStorage.setItem(STORE_KEY, JSON.stringify(saved));
+      renderRecent();
+      toast('已移除本机配对记录（不影响对方电脑上的记录）');
+    };
+    wrap.appendChild(btn);
+    wrap.appendChild(del);
+    box.appendChild(wrap);
+  });
+}
+
+/* ---------- 手势与输入 ---------- */
+function sendInput(cmd, unreliable = false) {
+  if (S.connected && S.rtc) S.rtc.sendInput(cmd, unreliable);
+}
+
+function videoPoint(clientX, clientY) {
+  const video = $('remoteVideo');
+  const rect = video.getBoundingClientRect();
+  const vw = video.videoWidth || rect.width;
+  const vh = video.videoHeight || rect.height;
+  const scale = Math.min(rect.width / Math.max(vw, 1), rect.height / Math.max(vh, 1));
+  const dw = vw * scale, dh = vh * scale;
+  const ox = (rect.width - dw) / 2, oy = (rect.height - dh) / 2;
+  const rx = Math.max(0, Math.min(1, (clientX - rect.left - ox) / Math.max(dw, 1)));
+  const ry = Math.max(0, Math.min(1, (clientY - rect.top - oy) / Math.max(dh, 1)));
+  return { x: Math.round(rx * vw), y: Math.round(ry * vh) };
+}
+
+function setupGestures() {
+  const layer = $('touchLayer');
+  const touches = new Map();
+  let startAt = 0;
+  let startCenter = null;
+  let startDist = 0;
+  let mode = null; // 'tap' | 'drag' | 'twoFinger' | 'pinch'
+  let lastCenter = null;
+  let lastDist = 0;
+  let longPressTimer = null;
+  let ignoreUntil = 0;
+
+  const centerOf = () => {
+    const arr = [...touches.values()];
+    return { x: arr.reduce((s, p) => s + p.x, 0) / arr.length, y: arr.reduce((s, p) => s + p.y, 0) / arr.length };
+  };
+  const distOf = () => {
+    const [a, b] = [...touches.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
+  const clearLong = () => { clearTimeout(longPressTimer); longPressTimer = null; };
+
+  layer.addEventListener('touchstart', (e) => {
+    if (!S.connected) return;
+    e.preventDefault();
+    for (const t of e.changedTouches) touches.set(t.identifier, { x: t.clientX, y: t.clientY });
+    const n = touches.size;
+    const now = performance.now();
+    startAt = now;
+    startCenter = centerOf();
+    lastCenter = startCenter;
+
+    if (n === 1) {
+      mode = 'tap';
+      clearLong();
+      longPressTimer = setTimeout(() => {
+        if (mode === 'tap' && touches.size === 1) {
+          mode = 'drag';
+          const p = videoPoint(startCenter.x, startCenter.y);
+          sendInput({ type: 'mouse_move', ...p });
+          sendInput({ type: 'mouse_down', button: 'left' });
+          toast('拖拽中');
+        }
+      }, 380);
+    } else if (n === 2) {
+      clearLong();
+      mode = 'twoFinger';
+      startDist = distOf();
+      lastDist = startDist;
+    }
+  }, { passive: false });
+
+  layer.addEventListener('touchmove', (e) => {
+    if (!S.connected) return;
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      if (touches.has(t.identifier)) touches.set(t.identifier, { x: t.clientX, y: t.clientY });
+    }
+    const c = centerOf();
+    const dt = performance.now() - startAt;
+
+    if (mode === 'drag' && touches.size === 1) {
+      const p = videoPoint(c.x, c.y);
+      sendInput({ type: 'mouse_move', ...p }, true);
+    } else if (touches.size === 2) {
+      const d = distOf();
+      if (mode !== 'pinch' && Math.abs(d - startDist) > 28) {
+        mode = 'pinch';
+      }
+      if (mode === 'pinch') {
+        const factor = lastDist ? d / lastDist : 1;
+        if (Math.abs(d - lastDist) > 2) sendInput({ type: 'zoom', factor });
+      } else if (mode === 'twoFinger' && dt > 120 && lastCenter) {
+        const dy = lastCenter.y - c.y;
+        const dx = lastCenter.x - c.x;
+        if (Math.abs(dy) > 4 || Math.abs(dx) > 4) {
+          sendInput({ type: 'wheel', delta: dy * 2.4 });
+          if (Math.abs(dx) > 4) sendInput({ type: 'wheel', deltaX: dx * 2.4 });
+        }
+      }
+      lastDist = d;
+      lastCenter = c;
+    }
+  }, { passive: false });
+
+  const finish = (e) => {
+    if (!S.connected) { touches.clear(); clearLong(); return; }
+    e.preventDefault();
+    const dt = performance.now() - startAt;
+    const c = centerOf();
+    const nBefore = touches.size;
+    for (const t of e.changedTouches) touches.delete(t.identifier);
+
+    if (mode === 'drag') {
+      sendInput({ type: 'mouse_up', button: 'left' });
+    } else if (mode === 'twoFinger' && nBefore === 2 && dt < 260 && Math.hypot(c.x - startCenter.x, c.y - startCenter.y) < 18) {
+      // 双指轻点 = 右键单击
+      const p = videoPoint(c.x, c.y);
+      sendInput({ type: 'mouse_move', ...p });
+      sendInput({ type: 'mouse_down', button: 'right' });
+      sendInput({ type: 'mouse_up', button: 'right' });
+    } else if (mode === 'tap' && touches.size === 0 && dt < 300 && Math.hypot(c.x - startCenter.x, c.y - startCenter.y) < 16) {
+      // 单指轻点 = 左键单击
+      const p = videoPoint(startCenter.x, startCenter.y);
+      sendInput({ type: 'mouse_move', ...p });
+      sendInput({ type: 'mouse_down', button: 'left' });
+      sendInput({ type: 'mouse_up', button: 'left' });
+    }
+    clearLong();
+    if (touches.size === 0) mode = null;
+    ignoreUntil = performance.now() + 120;
+  };
+  layer.addEventListener('touchend', finish, { passive: false });
+  layer.addEventListener('touchcancel', finish, { passive: false });
+  layer.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
+/* ---------- 键盘 ---------- */
+const PC_ROWS = [
+  ['Esc', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'],
+  ['`', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', 'Backspace'],
+  ['Tab', 'Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', '[', ']', '\\'],
+  ['CapsLock', 'A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', ';', "'", 'Enter'],
+  ['Shift', 'Z', 'X', 'C', 'V', 'B', 'N', 'M', ',', '.', '/', 'Shift'],
+  ['Ctrl', 'Win', 'Alt', 'Space', 'Alt', 'Win', 'Menu', 'Ctrl'],
+  ['ArrowLeft', 'ArrowUp', 'ArrowDown', 'ArrowRight', 'Home', 'End', 'Delete', 'Insert'],
+];
+
+const SHORTCUTS = [
+  ['Ctrl + C', '复制'], ['Ctrl + V', '粘贴'], ['Ctrl + X', '剪切'], ['Ctrl + A', '全选'],
+  ['Ctrl + S', '保存'], ['Ctrl + Z', '撤销'], ['Ctrl + Y', '重做'], ['Ctrl + F', '查找'],
+  ['Alt + Tab', '切换窗口'], ['Win + D', '显示桌面'], ['Win + E', '打开文件资源管理器'],
+  ['Win + R', '运行'], ['Win + L', '锁定电脑'], ['Ctrl + Alt + Delete', '安全选项'],
+  ['Alt + F4', '关闭窗口'], ['F11', '全屏'], ['Ctrl + Shift + Esc', '任务管理器'],
+];
+
+function renderKeyboard() {
+  const box = $('kbBody');
+  box.innerHTML = '';
+  document.querySelectorAll('.kb-tab').forEach((b) => b.classList.toggle('active', b.dataset.ktab === S.kbTab));
+  if (S.kbTab === 'shortcut') {
+    SHORTCUTS.forEach(([keys, label]) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'shortcut-item';
+      const k = document.createElement('b'); k.textContent = keys;
+      const t = document.createElement('span'); t.textContent = label;
+      btn.append(k, t);
+      btn.onclick = () => {
+        const parts = keys.split(' + ');
+        sendInput({ type: 'key_combo', keys: parts.map(mapKey) });
+        toast('已发送：' + keys);
+      };
+      box.appendChild(btn);
+    });
+    return;
+  }
+  PC_ROWS.forEach((row) => {
+    const r = document.createElement('div');
+    r.className = 'kb-row';
+    row.forEach((key) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'kb-key' + (key.length > 2 ? ' wide' : '');
+      btn.textContent = KEY_LABELS[key] || key;
+      btn.onclick = () => pressKey(key);
+      r.appendChild(btn);
+    });
+    box.appendChild(r);
+  });
+}
+
+const KEY_LABELS = {
+  Esc: 'Esc', Backspace: '⌫', CapsLock: 'Caps', Enter: 'Enter', Shift: 'Shift',
+  Ctrl: 'Ctrl', Win: 'Win', Alt: 'Alt', Space: '空格', Menu: '菜单',
+  ArrowLeft: '←', ArrowUp: '↑', ArrowDown: '↓', ArrowRight: '→',
+  Home: 'Home', End: 'End', Delete: 'Del', Insert: 'Ins',
+};
+
+function mapKey(k) {
+  const m = { Ctrl: 'Control', Win: 'Meta', Space: 'Space', Esc: 'Escape' };
+  return m[k] || k;
+}
+
+function pressKey(key) {
+  if (S.combo && S.latched.size) {
+    const keys = [...S.latched].concat([mapKey(key)]);
+    sendInput({ type: 'key_combo', keys });
+    toast('组合键：' + keys.join(' + '));
+    S.latched.clear();
+    document.querySelectorAll('.mod-key').forEach((b) => b.classList.remove('on'));
+    return;
+  }
+  sendInput({ type: 'key_combo', keys: [mapKey(key)] });
+}
+
+function setupKeyboard() {
+  $('comboMode').onclick = () => {
+    S.combo = !S.combo;
+    $('comboMode').classList.toggle('on', S.combo);
+    if (!S.combo) {
+      S.latched.clear();
+      document.querySelectorAll('.mod-key').forEach((b) => b.classList.remove('on'));
+    }
+  };
+  document.querySelectorAll('.mod-key').forEach((btn) => {
+    btn.onclick = () => {
+      const k = mapKey(btn.dataset.mod);
+      if (S.latched.has(k)) S.latched.delete(k);
+      else S.latched.add(k);
+      btn.classList.toggle('on', S.latched.has(k));
+    };
+  });
+  document.querySelectorAll('.kb-tab').forEach((btn) => {
+    btn.onclick = () => {
+      S.kbTab = btn.dataset.ktab;
+      renderKeyboard();
+      if (S.kbTab === 'phone') $('osInput').focus();
+    };
+  });
+  $('btnKbClose').onclick = () => openPanel('action');
+  $('btnOsKeyboard').onclick = () => {
+    $('osInput').focus();
+    $('osInput').click();
+    toast('已唤起手机键盘，输入内容将同步到电脑');
+  };
+  $('osInput').addEventListener('input', (e) => {
+    const val = e.target.value;
+    if (val) {
+      const text = val.slice(-80);
+      sendInput({ type: 'type_text', text });
+      e.target.value = '';
+    }
+  });
+  renderKeyboard();
+}
+
+function setupMouseWidget() {
+  const body = $('mouseBody');
+  body.addEventListener('pointerdown', (e) => {
+    if (!S.connected) return;
+    if (e.target.closest('.wheel-up') || e.target.closest('.wheel-down')) return;
+    e.preventDefault();
+    const rect = body.getBoundingClientRect();
+    const right = e.clientX > rect.left + rect.width * 0.62;
+    const button = right ? 'right' : 'left';
+    sendInput({ type: 'mouse_down', button });
+    setTimeout(() => sendInput({ type: 'mouse_up', button }), 60);
+  });
+  $('wheelUp').onclick = () => sendInput({ type: 'wheel', delta: -120 });
+  $('wheelDown').onclick = () => sendInput({ type: 'wheel', delta: 120 });
+}
+
+/* ---------- 手势教程 ---------- */
+const TUTORIAL = {
+  touch: [
+    ['单指轻点', '相当于鼠标左键单击，用于点击按钮、选中文字或打开菜单。'],
+    ['双指轻点', '相当于鼠标右键单击，用于呼出右键菜单。'],
+    ['长按并拖动', '按住屏幕约 0.4 秒后拖动，可移动窗口位置或框选内容。'],
+    ['双指上下滑动', '对应笔记本触摸板滚动，页面或列表会随手指方向上下滚动。'],
+    ['双指捏合 / 分开', '捏合缩小、分开放大，对当前窗口进行缩放操作。'],
+  ],
+  mouse: [
+    ['虚拟鼠标左键', '点击虚拟鼠标左侧区域，等价于鼠标左键单击。'],
+    ['虚拟鼠标右键', '点击虚拟鼠标右侧区域，等价于鼠标右键单击。'],
+    ['滚轮上下', '点击上方三角向上滚动，点击下方三角向下滚动。'],
+    ['键盘输入', '切换「键盘」即可使用电脑键盘、快捷键、组合键或唤起手机键盘。'],
+  ],
+};
+
+function renderTutorial() {
+  document.querySelectorAll('.t-tab').forEach((b) => b.classList.toggle('active', b.dataset.ttab === S.tutorialTab));
+  const pages = TUTORIAL[S.tutorialTab];
+  if (S.tutorialPage >= pages.length) S.tutorialPage = 0;
+  const [title, desc] = pages[S.tutorialPage];
+  $('tutorialBody').innerHTML = `<div class="t-illustration" data-icon="${S.tutorialTab}-${S.tutorialPage}"></div><h3>${title}</h3><p>${desc}</p>`;
+  $('tutorialNav').innerHTML = '';
+  const prev = document.createElement('button');
+  prev.type = 'button'; prev.className = 't-nav-btn'; prev.textContent = '上一页';
+  prev.onclick = () => { S.tutorialPage = (S.tutorialPage - 1 + pages.length) % pages.length; renderTutorial(); };
+  const dots = document.createElement('span');
+  dots.className = 't-dots';
+  pages.forEach((_, i) => {
+    const d = document.createElement('i');
+    d.className = i === S.tutorialPage ? 'on' : '';
+    dots.appendChild(d);
+  });
+  const next = document.createElement('button');
+  next.type = 'button'; next.className = 't-nav-btn'; next.textContent = '下一页';
+  next.onclick = () => { S.tutorialPage = (S.tutorialPage + 1) % pages.length; renderTutorial(); };
+  $('tutorialNav').append(prev, dots, next);
+}
+
+function bindUI() {
+  $('btnConnect').onclick = verifyAndConnect;
+  $('codeInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') verifyAndConnect(); });
+  $('railAction').onclick = () => openPanel(S.panel === 'action' ? null : 'action');
+  $('railBack').onclick = () => openPanel('action');
+  $('railKeyboard').onclick = () => openPanel(S.panel === 'keyboard' ? 'action' : 'keyboard');
+  $('railMouse').onclick = () => openPanel(S.panel === 'mouse' ? 'action' : 'mouse');
+
+  $('btnWindows').onclick = () => openPanel('windows');
+  $('btnQuality').onclick = () => openPanel('quality');
+  $('btnSettings').onclick = () => openPanel('settings');
+  $('btnShowDesktop').onclick = () => { S.rtc?.sendControl({ type: 'showDesktop' }); toast('已显示电脑桌面'); };
+  $('btnWindowsDesktop').onclick = () => { S.rtc?.sendControl({ type: 'showDesktop' }); toast('已显示电脑桌面'); };
+  $('btnEnd').onclick = () => endSession(true);
+  document.querySelectorAll('.back-inline').forEach((b) => { b.onclick = () => openPanel(b.dataset.back || 'action'); });
+
+  document.querySelectorAll('.quality-item').forEach((btn) => {
+    btn.onclick = () => {
+      const mode = btn.dataset.mode;
+      S.quality = mode;
+      saved.quality = mode;
+      localStorage.setItem(STORE_KEY, JSON.stringify(saved));
+      renderQuality();
+      S.rtc?.sendControl({ type: 'quality', mode });
+      toast('画质已切换');
+    };
+  });
+
+  $('privacySwitch').onclick = () => {
+    S.privacy = !S.privacy;
+    $('privacySwitch').classList.toggle('on', S.privacy);
+    $('privacySwitch').setAttribute('aria-checked', String(S.privacy));
+    S.rtc?.sendControl({ type: 'privacy', on: S.privacy });
+    toast(S.privacy ? '电脑端隐私屏保已开启' : '电脑端隐私屏保已关闭');
+  };
+
+  $('btnTutorial').onclick = () => { S.tutorialTab = 'touch'; S.tutorialPage = 0; renderTutorial(); $('tutorialOverlay').hidden = false; };
+  $('btnTutorialClose').onclick = () => { $('tutorialOverlay').hidden = true; };
+  document.querySelectorAll('.t-tab').forEach((b) => {
+    b.onclick = () => { S.tutorialTab = b.dataset.ttab; S.tutorialPage = 0; renderTutorial(); };
+  });
+
+  setupKeyboard();
+  setupMouseWidget();
+  setupGestures();
+  renderQuality();
+  renderDisplays();
+  renderRecent();
+}
+
+bindUI();
+
+  window.__rdMobileS = S;
+  if (window.Android && window.Android.setTheme) { try { window.Android.setTheme('dark'); } catch (_) {} }
+  window.__rdBack = function(){
+    const um = document.getElementById('apkUpdateModal');
+    if (um && !um.hidden) { um.hidden = true; return true; }
+    if (S.panel) { openPanel('action'); return true; }
+    if (S.connected) { endSession(true); return true; }
+    return false;
+  };
+
+  // 独立 App 版本与更新：从 SoftHub 平台 API 拉取安卓与 Windows 最新版本展示在主界面
+  {
+    const IS_APK_APP = window.__rdIsApk && !!window.Android;
+    let curVer = '0.0.2';
+    if (IS_APK_APP) {
+      try { if (typeof window.Android.getAppVersion === 'function') curVer = window.Android.getAppVersion() || '0.0.2'; } catch (_) {}
+    }
+    const curAppEl = document.getElementById('mCurAppVer');
+    if (curAppEl) curAppEl.textContent = IS_APK_APP ? ('v' + curVer) : '网页实时版';
+    const topPill = document.getElementById('mCurrentVer');
+    if (topPill) topPill.textContent = IS_APK_APP ? ('v' + curVer) : '网页版';
+    let latestUrl = '';
+    let checking = false;
+
+    const cmpVer = (a, b) => {
+      const pa = String(a || '0').split('.').map(n => parseInt(n, 10) || 0);
+      const pb = String(b || '0').split('.').map(n => parseInt(n, 10) || 0);
+      for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+        const x = pa[i] || 0, y = pb[i] || 0;
+        if (x !== y) return x > y ? 1 : -1;
+      }
+      return 0;
+    };
+    const fmtSize = (bytes) => {
+      const n = Number(bytes || 0);
+      if (!n) return '';
+      return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+    };
+
+    async function refreshPlatformInfo(manual){
+      if (checking) return;
+      checking = true;
+      const st = document.getElementById('mUpdStatus');
+      if (st) st.textContent = '正在从 SoftHub 拉取最新版本…';
+      if (manual) toast('正在从平台 API 检查更新…');
+      try {
+        const apkUrl = new URL(S.cloud.url('/api/android/latest'));
+        const winUrl = new URL(S.cloud.url('/api/software/latest'));
+        const [ra, rw] = await Promise.all([
+          fetch(apkUrl.toString(), { credentials: 'omit', cache: 'no-store' }),
+          fetch(winUrl.toString(), { credentials: 'omit', cache: 'no-store' })
+        ]);
+        const ja = await ra.json().catch(() => ({}));
+        const jw = await rw.json().catch(() => ({}));
+        if (ra.ok && ja.ok) {
+          document.getElementById('mApkLatestVer').textContent = 'v' + (ja.version || '0.0.2');
+          document.getElementById('mApkLatestSize').textContent = fmtSize(ja.size);
+          if (IS_APK_APP && cmpVer(ja.version, curVer) > 0) {
+            const dl = new URL(ja.downloadUrl || '/api/rd/android/download', S.cloud.origin);
+            if (!dl.searchParams.get('sharecode')) dl.searchParams.set('sharecode', window.__RD_QUERY_SC);
+            latestUrl = dl.toString();
+            if (st) st.textContent = '发现新版本 v' + ja.version + '，建议立即更新';
+            if (manual || !window.__rdAutoUpdShown) {
+              window.__rdAutoUpdShown = true;
+              document.getElementById('apkUpdTitle').textContent = '发现新版本 v' + ja.version;
+              document.getElementById('apkUpdDesc').textContent = '当前版本 v' + curVer + ' · 安装包约 ' + fmtSize(ja.size) + '。点击「立即更新」将自动下载安装包并按系统提示覆盖安装。';
+              document.getElementById('apkUpdateModal').hidden = false;
+            }
+          } else {
+            if (st) st.textContent = '已同步平台最新版本信息' + (IS_APK_APP ? ' · 当前已是最新' : '');
+            if (manual) toast(IS_APK_APP ? ('当前已是最新版本 (v' + curVer + ')') : '平台安卓最新版 v' + (ja.version || curVer));
+          }
+        } else {
+          document.getElementById('mApkLatestVer').textContent = '暂未上架';
+        }
+        if (rw.ok && jw.ok) {
+          document.getElementById('mWinLatestVer').textContent = 'v' + (jw.version || '0.0.2');
+          document.getElementById('mWinLatestSize').textContent = fmtSize(jw.size);
+        } else {
+          document.getElementById('mWinLatestVer').textContent = '暂未获取';
+        }
+      } catch (e) {
+        if (st) st.textContent = '获取版本信息失败，请检查网络后重试';
+        if (manual) toast('检查更新失败：' + (e.message || '请检查网络'), true);
+      } finally {
+        checking = false;
+      }
+    }
+
+    const mcBtn = document.getElementById('mCheckUpdate');
+    if (mcBtn) mcBtn.onclick = () => refreshPlatformInfo(true);
+    document.getElementById('apkUpdLater').onclick = () => { document.getElementById('apkUpdateModal').hidden = true; };
+    document.getElementById('apkUpdNow').onclick = () => {
+      document.getElementById('apkUpdateModal').hidden = true;
+      if (IS_APK_APP && latestUrl && typeof window.Android.downloadAndInstallApk === 'function') {
+        window.Android.downloadAndInstallApk(latestUrl);
+        toast('已开始下载更新包，可在通知栏查看进度');
+      } else {
+        window.open(S.cloud.url('/api/android/download'), '_blank');
+      }
+    };
+    setTimeout(() => refreshPlatformInfo(false), 800);
+  }
+}
+</script>
+<script>
+if (window.__rdMode === 'desktop') {
+  document.getElementById('desktopRoot').hidden = false;
+  
+(function(){
+  const $ = (id) => document.getElementById(id);
+  const QSC = window.__RD_QUERY_SC || 'EVBZ4EXBZK';
+  $('dHomeLink').href = '/remotedesk?sharecode=' + encodeURIComponent(QSC);
+  if (location.protocol !== 'file:') {
+    $('dWinDownload').href = location.origin + '/api/rd/software/download?sharecode=' + encodeURIComponent(QSC);
+  } else {
+    $('dWinDownload').href = 'https://softhub-rj.app.workbuddy.host/api/rd/software/download?sharecode=' + encodeURIComponent(QSC);
+  }
+  const DKEY = 'remotedesk.web.desktop.v1';
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(DKEY) || '{}'); } catch (_) {}
+  if (!saved.deviceId) {
+    saved.deviceId = 'web_' + [...crypto.getRandomValues(new Uint8Array(10))].map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  function persist(){ try { localStorage.setItem(DKEY, JSON.stringify(saved)); } catch (_) {} }
+  persist();
+
+  const D = {
+    cloud: new CloudClient(), deviceId: saved.deviceId, session: null, rtc: null,
+    connected: false, quality: saved.quality || 'auto', privacy: false,
+    displays: [], activeDisplay: 0, pingTimer: null, lastMoveAt: 0, pressed: new Set(), busy: false,
+  };
+  window.__rdDesktop = D;
+  $('dQuality').value = D.quality;
+
+  function dToast(msg, error){
+    const el = $('dToast');
+    el.textContent = msg;
+    el.className = 'd-toast' + (error ? ' error' : '');
+    el.hidden = false;
+    clearTimeout(dToast._t);
+    dToast._t = setTimeout(() => { el.hidden = true; }, 3200);
+  }
+
+  function setStatus(text, kind, latency){
+    $('dStatusText').textContent = text;
+    const dot = $('dDot');
+    dot.className = kind === 'on' ? 'on' : (kind === 'busy' ? 'busy' : '');
+    $('dLatency').textContent = latency ? ('· ' + Math.round(latency) + ' ms') : '';
+  }
+
+  function renderControls(){
+    $('dQuality').disabled = !D.connected;
+    $('dBtnWindows').disabled = !D.connected;
+    $('dBtnDesktop').disabled = !D.connected;
+    $('dBtnPrivacy').disabled = !D.connected;
+    $('dBtnEnd').hidden = !(D.session || D.connected);
+    $('dConnBar').hidden = Boolean(D.session || D.connected);
+    $('dBtnPrivacy').textContent = D.privacy ? '关闭隐私屏' : '隐私屏';
+  }
+
+  function setLatency(ms){
+    $('dLatency').textContent = '· ' + Math.round(ms) + ' ms';
+  }
+
+  function startPing(){
+    clearInterval(D.pingTimer);
+    const tick = () => {
+      if (!D.connected || !D.rtc) return;
+      D.rtc.sendControl({ type: 'ping', id: Date.now(), clientTime: Date.now() });
+    };
+    tick();
+    D.pingTimer = setInterval(tick, 1500);
+  }
+
+  function renderDisplays(){
+    const sel = $('dDisplay');
+    sel.innerHTML = '';
+    if (!D.displays || D.displays.length <= 1) { sel.hidden = true; return; }
+    D.displays.forEach(d => {
+      const opt = document.createElement('option');
+      opt.value = String(d.index);
+      const w = d.bounds ? d.bounds.width : (d.width || '');
+      const h = d.bounds ? d.bounds.height : (d.height || '');
+      opt.textContent = '显示器 ' + (Number(d.index) + 1) + (w ? ' (' + w + '×' + h + ')' : '');
+      sel.appendChild(opt);
+    });
+    sel.value = String(D.activeDisplay || 0);
+    sel.hidden = false;
+  }
+
+  function renderWindows(list){
+    const box = $('dWinList');
+    box.innerHTML = '';
+    if (!list || !list.length) { box.innerHTML = '<div class="d-empty">暂无可切换的窗口</div>'; return; }
+    list.forEach(w => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'd-witem'; b.textContent = w.title || '未命名窗口';
+      b.onclick = () => {
+        D.rtc && D.rtc.sendControl({ type: 'activateWindow', hwnd: w.hwnd });
+        $('dWinPop').hidden = true;
+        dToast('已切换到：' + (w.title || '窗口'));
+      };
+      box.appendChild(b);
+    });
+  }
+
+  function handleControl(msg){
+    if (!msg || !msg.type) return;
+    if (msg.type === 'pong') {
+      setLatency(Math.max(1, Date.now() - Number(msg.clientTime || Date.now())));
+    } else if (msg.type === 'displays') {
+      D.displays = msg.data || [];
+      D.activeDisplay = msg.active || 0;
+      renderDisplays();
+    } else if (msg.type === 'windows') {
+      renderWindows(msg.data || []);
+    } else if (msg.type === 'qualityAck') {
+      D.quality = msg.mode || D.quality;
+      $('dQuality').value = D.quality;
+    } else if (msg.type === 'privacyState') {
+      D.privacy = Boolean(msg.on);
+      renderControls();
+    } else if (msg.type === 'reconnecting') {
+      dToast('网络延迟过高，正在重新直连', true);
+    }
+  }
+
+  function releaseKeys(){
+    D.pressed.forEach(k => D.rtc && D.rtc.sendInput({ type: 'key_up', key: k }));
+    D.pressed.clear();
+  }
+
+  function stopSession(){
+    clearInterval(D.pingTimer);
+    releaseKeys();
+    D.connected = false;
+    if (D.rtc) { D.rtc.stop(); D.rtc = null; }
+    D.privacy = false;
+    D.displays = [];
+    renderDisplays();
+    renderControls();
+  }
+
+  async function endSession(release){
+    const s = D.session;
+    stopSession();
+    D.session = null;
+    $('dVideo').srcObject = null;
+    $('dPlaceholder').hidden = false;
+    $('dWinPop').hidden = true;
+    $('dCode').value = '';
+    setStatus('未连接');
+    renderRecent();
+    renderControls();
+    if (release !== false && s && s.pairId) {
+      try { await D.cloud.release({ pairId: s.pairId, longCode: s.longCode }); } catch (_) {}
+    }
+    dToast('已断开远程连接');
+  }
+
+  async function beginSession(conf){
+    stopSession();
+    D.session = Object.assign({}, conf, { deviceId: D.deviceId });
+    setStatus('正在建立 P2P 直连…', 'busy');
+    renderControls();
+    D.rtc = new RemoteSession({
+      cloud: D.cloud,
+      config: { deviceId: D.deviceId, deviceName: '网页端(电脑)' },
+      role: 'controller', localStream: null,
+      onState: (st) => {
+        if (st === 'connected' || st === 'channel-open') {
+          D.connected = true;
+          $('dPlaceholder').hidden = true;
+          setStatus('已直连 · P2P', 'on');
+          renderControls();
+          startPing();
+          D.rtc && D.rtc.sendControl({ type: 'getDisplays' });
+        } else if (st === 'failed') {
+          D.connected = false;
+          setStatus('直连中断，正在重连…', 'busy');
+          D.rtc && D.rtc.reconnect(true).catch(() => {});
+        } else if (st === 'remote-bye') {
+          dToast('电脑端已结束远程控制');
+          endSession(false);
+        }
+      },
+      onTrack: (stream) => { $('dVideo').srcObject = stream; $('dPlaceholder').hidden = true; },
+      onControl: handleControl,
+    });
+    try {
+      await D.rtc.start(D.session);
+      if (conf.mode === 'permanent') {
+        saved.recent = [{
+          pairId: conf.pairId, peerDeviceName: conf.peerDeviceName, longCode: conf.longCode,
+        }, ...((saved.recent || []).filter(x => x.pairId !== conf.pairId))].slice(0, 6);
+        persist();
+        renderRecent();
+      }
+    } catch (e) {
+      dToast('启动会话失败：' + e.message, true);
+      await endSession(false);
+    }
+  }
+
+  async function connectCode(){
+    if (D.busy) return;
+    const code = $('dCode').value.trim().toUpperCase();
+    if (!/^[2-9A-HJ-NP-Z0-9]{4}$/.test(code)) { dToast('请输入电脑端显示的 4 位邀请码', true); $('dCode').focus(); return; }
+    D.busy = true;
+    const btn = $('dBtnConnect');
+    btn.disabled = true; btn.textContent = '连接中…';
+    try {
+      const v = await D.cloud.verifyCode({ code, deviceId: D.deviceId, deviceName: '网页端(电脑)' });
+      if (!/^[a-f0-9]{64,256}$/i.test(v.longCode || '')) throw new Error('云端下发的长码格式不正确');
+      const conf = await D.cloud.confirm({ deviceId: D.deviceId, longCode: v.longCode, deviceName: '网页端(电脑)' });
+      $('dCode').value = '';
+      await beginSession({
+        pairId: conf.pairId, longCode: v.longCode,
+        peerDeviceId: conf.peerDeviceId || v.hostDeviceId,
+        peerDeviceName: conf.peerDeviceName || v.hostDeviceName || '远程电脑',
+        mode: conf.mode || v.mode,
+      });
+    } catch (e) {
+      dToast(e.message, true);
+    } finally {
+      D.busy = false; btn.disabled = false; btn.textContent = '连接电脑';
+    }
+  }
+
+  function renderRecent(){
+    const list = saved.recent || [];
+    $('dRecentBlock').hidden = !list.length;
+    const box = $('dRecentList'); box.innerHTML = '';
+    list.forEach(p => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'd-ritem'; b.textContent = p.peerDeviceName || '已配对电脑';
+      b.onclick = async () => {
+        try {
+          const conf = await D.cloud.quick({ pairId: p.pairId, longCode: p.longCode, deviceId: D.deviceId, deviceName: '网页端(电脑)' });
+          await beginSession(Object.assign({}, conf, { pairId: p.pairId, longCode: p.longCode, peerDeviceName: p.peerDeviceName, mode: 'permanent' }));
+        } catch (e) { dToast(e.message, true); }
+      };
+      box.appendChild(b);
+    });
+  }
+
+  function sendInput(cmd, unreliable){
+    if (D.connected && D.rtc) D.rtc.sendInput(cmd, !!unreliable);
+  }
+  function pointOf(clientX, clientY){
+    const video = $('dVideo');
+    const r = video.getBoundingClientRect();
+    const vw = video.videoWidth || r.width, vh = video.videoHeight || r.height;
+    const scale = Math.min(r.width / Math.max(vw, 1), r.height / Math.max(vh, 1));
+    const dw = vw * scale, dh = vh * scale;
+    const ox = (r.width - dw) / 2, oy = (r.height - dh) / 2;
+    const rx = Math.max(0, Math.min(1, (clientX - r.left - ox) / Math.max(dw, 1)));
+    const ry = Math.max(0, Math.min(1, (clientY - r.top - oy) / Math.max(dh, 1)));
+    return { x: Math.round(rx * vw), y: Math.round(ry * vh) };
+  }
+
+  const stage = $('dStage');
+  stage.addEventListener('mousemove', (e) => {
+    if (!D.connected) return;
+    const now = performance.now();
+    if (now - D.lastMoveAt < 16) return;
+    D.lastMoveAt = now;
+    sendInput(Object.assign({ type: 'mouse_move' }, pointOf(e.clientX, e.clientY)), true);
+  });
+  stage.addEventListener('mousedown', (e) => {
+    if (!D.connected) return;
+    if (e.target.closest('.d-pop')) return;
+    e.preventDefault();
+    const p = pointOf(e.clientX, e.clientY);
+    sendInput(Object.assign({ type: 'mouse_move' }, p));
+    sendInput({ type: 'mouse_down', button: ['left', 'middle', 'right'][e.button] || 'left' });
+  });
+  window.addEventListener('mouseup', (e) => {
+    if (!D.connected || window.__rdMode !== 'desktop') return;
+    sendInput({ type: 'mouse_up', button: ['left', 'middle', 'right'][e.button] || 'left' });
+  });
+  stage.addEventListener('wheel', (e) => {
+    if (!D.connected) return;
+    e.preventDefault();
+    sendInput({ type: 'wheel', delta: e.deltaY });
+  }, { passive: false });
+  stage.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  const blocked = new Set(['Tab', ' ', 'Backspace', 'Enter', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End', 'Delete', 'Insert']);
+  const keyName = (k) => (k === ' ' ? 'Space' : k);
+  window.addEventListener('keydown', (e) => {
+    if (!D.connected || window.__rdMode !== 'desktop') return;
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (blocked.has(e.key) || e.ctrlKey || e.altKey || e.metaKey || /^F\d+$/.test(e.key)) e.preventDefault();
+    const k = keyName(e.key);
+    if (D.pressed.has(k) && e.repeat) return;
+    D.pressed.add(k);
+    sendInput({ type: 'key_down', key: k });
+  });
+  window.addEventListener('keyup', (e) => {
+    if (!D.connected || window.__rdMode !== 'desktop') return;
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    const k = keyName(e.key);
+    D.pressed.delete(k);
+    sendInput({ type: 'key_up', key: k });
+  });
+  window.addEventListener('blur', releaseKeys);
+
+  $('dBtnConnect').onclick = connectCode;
+  $('dCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') connectCode(); });
+  $('dBtnEnd').onclick = () => endSession(true);
+  $('dQuality').onchange = (e) => {
+    D.quality = e.target.value;
+    saved.quality = D.quality; persist();
+    D.rtc && D.rtc.sendControl({ type: 'quality', mode: D.quality });
+    dToast('已切换画质：' + e.target.options[e.target.selectedIndex].text);
+  };
+  $('dDisplay').onchange = (e) => {
+    D.activeDisplay = Number(e.target.value);
+    D.rtc && D.rtc.sendControl({ type: 'setDisplay', index: D.activeDisplay });
+  };
+  $('dBtnWindows').onclick = () => {
+    if (!D.connected) return;
+    const pop = $('dWinPop');
+    pop.hidden = !pop.hidden;
+    if (!pop.hidden) { $('dWinList').innerHTML = '<div class="d-empty">正在获取电脑窗口…</div>'; D.rtc.sendControl({ type: 'getWindows' }); }
+  };
+  $('dWinClose').onclick = () => { $('dWinPop').hidden = true; };
+  $('dBtnDesktop').onclick = () => { D.rtc && D.rtc.sendControl({ type: 'showDesktop' }); dToast('已发送显示桌面指令'); };
+  $('dBtnPrivacy').onclick = () => {
+    D.privacy = !D.privacy;
+    D.rtc && D.rtc.sendControl({ type: 'privacy', on: D.privacy });
+    renderControls();
+    dToast(D.privacy ? '已开启电脑端隐私屏保' : '已关闭电脑端隐私屏保');
+  };
+  $('dBtnFull').onclick = () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else document.documentElement.requestFullscreen().catch(() => dToast('当前浏览器不支持全屏', true));
+  };
+  $('dSwitchMobile').onclick = () => window.__rdSwitchMode('mobile');
+  $('dTryMobile').onclick = () => window.__rdSwitchMode('mobile');
+  renderRecent();
+  renderControls();
+})();
+
+}
+</script>
+<script>
+// 浏览器开发者工具切换手机/电脑模拟模式时，未连接状态下自动跟随切换界面
+(function(){
+  let t = null;
+  window.addEventListener('resize', function(){
+    if (window.__rdIsApk || qsLocked()) return;
+    clearTimeout(t);
+    t = setTimeout(function(){
+      const mobileActive = !document.getElementById('mobileRoot').hidden;
+      const dConn = window.__rdDesktop && (window.__rdDesktop.connected || window.__rdDesktop.session);
+      const ms = window.__rdMobileS;
+      const mConn = ms && (ms.connected || ms.session);
+      if (dConn || mConn) return;
+      const uaMobile = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS|OpenHarmony/i.test(navigator.userAgent || '');
+      const want = uaMobile || window.innerWidth <= 640 ? 'mobile' : 'desktop';
+      const cur = mobileActive ? 'mobile' : 'desktop';
+      if (want !== cur) window.__rdSwitchMode(want);
+    }, 350);
+  });
+  function qsLocked(){
+    const m = new URLSearchParams(location.search).get('mode');
+    return m === 'mobile' || m === 'desktop';
+  }
+})();
+</script>
+</body>
+</html>
