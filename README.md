@@ -8,7 +8,8 @@ RemoteDesk 是一款轻量级远程电脑控制软件，通过 **4 位邀请码�
 - **WebRTC P2P 直连**：低延迟画面传输与键鼠事件回传。
 - **Windows 客户端双形态**：支持免安装便携压缩包（解压即用）与 WebView2 自绘安装器（`RemoteDesk SETUP.exe`），均嵌入专属 RemoteDesk 图标。
 - **内置原生采集代理（免 Python）**：`client/rd_agent.exe`（C++ / Win32 GDI + WIC JPEG，`/MT` 静态链接 CRT，仅依赖系统 DLL）直接随客户端分发，无需目标机器安装 Python 或 Pillow；找不到该 exe 时才回退 `win32_agent.py`。
-- **五档画质调节**：内置多档画质/码率档位与自适应调节（`client/renderer/quality.js`）。
+- **五档画质调节**：内置多档画质/码率档位与自适应调节（`client/renderer/quality.js`）；高清及以上档位（高清/超清/原画）需在连接后由被控端实测物理分辨率、帧率、延迟与丢包达标才解锁，未达标或尚未评估时自动模式统一按流畅预设运行。
+- **多线路联机与无感切换**：桌面端支持云端主线路、云端备用线路（`CloudMux` 同一配对邮箱按 `type` 前缀复用）、局域网直连 TCP（45817）与局域网 WebRTC（UDP 45818 广播发现），后台持续探测各线路延迟并预热画面，自动切换到最低延迟线路；任意时刻至少保留 2 条同时在线连接，当前线路中断时由备用线路立即接管。
 - **独立 Android App 界面与平台 API**：APK 内嵌独立重做的原生风 App 首页（非官网网页），通过 SoftHub `/api/rd/android/latest` 与 `/api/rd/software/latest` 拉取版本与包大小并检查更新；外部链接一律交给系统浏览器打开，不在 App 内变成官网。
 - **高成功率 P2P 信令**：每次会话唯一 `sid` 隔离防串话，ICE 候选乱序缓存，offer 丢失自动补发，断开发送 `bye`，主进程长轮询支持 `AbortSignal` 实时取消杜绝孤儿请求偷吃信令，并内置公共 TURN 中继兜底。
 - **纯净桌面悬浮**：状态悬浮图标仅在「本机被控中」显示，未远控与启动时桌面不出现任何悬浮块或提示气泡。
@@ -24,6 +25,7 @@ RemoteDesk/
 ├── client/                     # Windows 桌面客户端（Electron）
 │   ├── main.js                 # Electron 主进程
 │   ├── preload.js              # 预加载桥接脚本
+│   ├── lanhub.js               # 局域网发现与 TCP/UDP 直连服务（主进程）
 │   ├── downloader.js           # 下载/更新辅助逻辑
 │   ├── run.js                  # 启动入口脚本
 │   ├── rd_agent.cpp            # 内置原生屏幕采集与键鼠注入代理（C++ Win32 GDI + WIC）
@@ -150,7 +152,7 @@ python android/build-apk.py
 ## Release 下载与安装提示
 
 - **Windows 安装器（推荐）**：下载 Release 中的 `RemoteDesk-SETUP.exe` 运行即可自动下载并安装最新版（或从 SoftHub 商店页一键安装）。首次运行若出现蓝色「Windows 已保护你的电脑」（SmartScreen）提示，点击「查看详情」→「仍要运行」即可。
-- **Windows 便携版**：下载 Release 中的 `RemoteDesk.zip`（v0.0.5），完整解压后运行 `RemoteDesk.exe`。本版已内置原生代理 `rd_agent.exe`（无需安装 Python）与 `Uninstall.exe`（卸载程序）。
+- **Windows 便携版**：下载 Release 中的 `RemoteDesk-0.0.7.zip`（v0.0.7），完整解压后运行 `RemoteDesk.exe`。本版已内置原生代理 `rd_agent.exe`（无需安装 Python）与 `Uninstall.exe`（卸载程序）。首次使用局域网直连时如遇 Windows 防火墙弹窗，请允许「专用网络」访问（TCP 45817、UDP 45818）。
 - **Android APK**：下载 `RemoteDesk-0.0.4.apk`，支持 **Android 10（API 29）及以上**。**更新时请直接覆盖安装（不要先卸载旧 APK）**，同一 keystore 签名可平滑覆盖并保留本机 `deviceId` 与永久配对列表；卸载重装会导致 WebView `localStorage` 清空、重新生成 `deviceId`，旧永久配对记录会失效需重新配对。
 - 卸载：打开软件安装目录（如 `D:\RemoteDesk`），双击 `Uninstall.exe` 并在确认弹窗点「是」即可完整卸载（不影响安装器 `RemoteDesk SETUP.exe`）；也可在 Windows「设置 → 应用」中找到 RemoteDesk 卸载。
 
@@ -177,5 +179,6 @@ python android/build-apk.py
 
 ## 更新记录
 
+- **v0.0.7**：新增多线路联机与无感切换（云端主线路 + 云端备用线路 + 局域网直连 TCP / WebRTC，后台探测延迟、预热画面并自动切换最低延迟线路，任意时刻至少保留 2 条连接、断线立即接管）；画质门控（高清及以上档位需实测条件达标，自动模式在未达标或未评估时回落流畅）；修复高 DPI/多屏坐标错位、画面黑边点击偏移、手机端延迟显示恒为约 1ms、双指缩放无效、重复 DOM id、模式选择未持久化、多项设置不生效、云端信令串扰与 `sid` 丢失、画质定时器叠加、手机端重连风暴、永久监听竞态、采集组件崩溃后画面冻结、失焦按键/鼠标粘滞等问题；更新 `cloud/server.js`（v1.1.0，保留 `sid`）。
 - **v0.0.6**：紧急修复双击后进程在跑但主窗口不显示的问题（`main.js` 重复注册 `rd:cloud:abort` handler 抛异常导致 `createWindow()` 未执行）；新增单实例锁（重复双击只唤起已有窗口）与 4 秒窗口兜底显示。
 - **v0.0.5**：信令会话隔离、ICE 候选排队补发、offer 自动补发、主进程真实中断长轮询、公共 TURN 兜底；悬浮状态圆标仅在远程受控时显示，根目录附 `Uninstall.exe`。
