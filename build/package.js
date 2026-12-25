@@ -20,7 +20,7 @@ const CLOUD_SW = path.join(ROOT, 'cloud', 'software');
 const ZIP_PATH = path.join(CLOUD_SW, 'RemoteDesk.zip');
 const MANIFEST = path.join(CLOUD_SW, 'manifest.json');
 const APP_NAME = 'RemoteDesk';
-const VERSION = '0.0.7';
+const VERSION = 'beta.0.0.7';
 const UNINSTALL_EXE = path.join(ROOT, 'uninstall', 'Uninstall.exe');
 const UNINSTALL_CPP = path.join(ROOT, 'uninstall', 'uninstall.cpp');
 const RCEDIT_BIN = process.env.RCEDIT_BIN || 'E:\\workbuddy数据\\2026-10-28-22-44-26\\desktop-app\\node_modules\\electron-winstaller\\vendor\\rcedit.exe';
@@ -83,7 +83,7 @@ function main() {
       '--set-icon', tmpIco,
       '--set-version-string', 'ProductName', APP_NAME,
       '--set-version-string', 'FileDescription', APP_NAME + ' 远程控制',
-      '--set-version-string', 'LegalCopyright', 'MITNC-1.0',
+      '--set-version-string', 'LegalCopyright', 'MITNC-1.1',
     ], { stdio: 'inherit' });
     fs.copyFileSync(tmpExe, path.join(STAGE, APP_NAME + '.exe'));
     console.log('Embedded custom icon via rcedit (ascii stage)');
@@ -104,6 +104,8 @@ function main() {
   for (const f of ['main.js', 'preload.js', 'downloader.js', 'lanhub.js', 'win32_agent.py', 'rd_agent.exe', 'icon.png', 'icon.ico']) {
     fs.copyFileSync(path.join(ROOT, 'client', f), path.join(appDir, f));
   }
+  // 随应用附带项目许可证（MITNC-1.1），根目录 LICENSE 仍为 Electron 运行时自带许可
+  fs.copyFileSync(path.join(ROOT, 'LICENSE'), path.join(appDir, 'LICENSE'));
   copyDir(path.join(ROOT, 'client', 'renderer'), path.join(appDir, 'renderer'));
 
   // 3) 云端服务与手机页一并打包，便于自建或本地部署（云端地址仍内置客户端）
