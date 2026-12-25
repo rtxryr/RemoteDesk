@@ -15,6 +15,8 @@ const QUALITY_PRESETS = {
 const QUALITY_TIER_NAME = {
   auto: '自动', smooth: '流畅', hd: '高清', ultra: '超清', original: '原画',
 };
+// 高清及以上档位：只有实测条件达标（分辨率/帧率/延迟/丢包）才允许开启
+const HIGH_QUALITY_MODES = ['hd', 'ultra', 'original'];
 
 function tierOf(bitrate, scale, fps) {
   if (bitrate >= 7_000_000 && scale <= 1.02 && fps >= 28) return '原画';
@@ -36,21 +38,47 @@ class AdaptiveQuality {
     this.track = null;
     this.timer = null;
     this.prev = null;
-    this.bitrate = QUALITY_PRESETS[mode]?.start || 3_500_000;
-    this.fps = QUALITY_PRESETS[mode]?.fps || 30;
-    this.scale = QUALITY_PRESETS[mode]?.scale || 1;
     this.peerFeedback = null;
     this.lastAdjust = 0;
+    this.hdCapable = null; // null=未评估 / false=条件不足 / true=满足高清条件
+    // 初始参数按“实际生效档位”取值：未验证高清条件前自动/高清档统一使用流畅预设
+    const initPreset = QUALITY_PRESETS[this.effectiveMode()] || QUALITY_PRESETS.auto;
+    this.bitrate = initPreset.start;
+    this.fps = initPreset.fps;
+    this.scale = initPreset.scale;
     this.report = { bitrateKbps: 0, fps: 0, rttMs: 0, lossPct: 0, width: 0, height: 0, tier: '--', codec: '--' };
   }
 
+  // 实际生效的档位：条件不足或尚未验证时，自动模式与高清档位统一回落到流畅
+  effectiveMode() {
+    const high = HIGH_QUALITY_MODES.includes(this.mode);
+    if (this.mode === 'auto' || high) {
+      if (this.hdCapable === true) return high ? this.mode : 'auto';
+      return 'smooth';
+    }
+    return this.mode;
+  }
+
+  presetForMode() {
+    return QUALITY_PRESETS[this.effectiveMode()] || QUALITY_PRESETS.auto;
+  }
+
+  _resetToPreset() {
+    const p = this.presetForMode();
+    this.bitrate = p.start;
+    this.fps = p.fps;
+    this.scale = p.scale;
+    this.lastAdjust = 0;
+  }
+
   attach(pc, sender, track) {
+    // 多线路/重连会反复 attach：必须先清掉旧定时器，避免多个轮询叠加
+    if (this.timer) { clearInterval(this.timer); this.timer = null; }
     this.pc = pc;
-    this.sender = sender;
-    this.track = track;
-    this.bitrate = QUALITY_PRESETS[this.mode]?.start || 3_500_000;
-    this.fps = QUALITY_PRESETS[this.mode]?.fps || 30;
-    this.scale = QUALITY_PRESETS[this.mode]?.scale || 1;
+    this.sender = sender || null;
+    this.track = track || null;
+    this.prev = null;
+    this._resetToPreset();
     this.apply(true);
     this.timer = setInterval(() => this.tick(), 1500);
   }
@@ -66,13 +94,23 @@ class AdaptiveQuality {
   }
 
   setMode(mode) {
+    if (!QUALITY_PRESETS[mode]) return false;
+    if (HIGH_QUALITY_MODES.includes(mode) && this.hdCapable !== true) return false;
+    if (this.mode === mode) return true;
     this.mode = mode;
-    const p = QUALITY_PRESETS[mode] || QUALITY_PRESETS.auto;
-    this.bitrate = p.start;
-    this.fps = p.fps;
-    this.scale = p.scale;
-    this.lastAdjust = 0;
+    this._resetToPreset();
     this.apply(true);
+    this.onApply({ maxBitrate: this.bitrate, fps: this.fps, scale: this.scale, reason: 'mode', mode: this.mode, effectiveMode: this.effectiveMode() });
+    return true;
+  }
+
+  setCapability(ok) {
+    const v = ok === null || ok === undefined ? null : Boolean(ok);
+    if (this.hdCapable === v) return;
+    this.hdCapable = v;
+    this._resetToPreset();
+    this.apply(true);
+    this.onApply({ maxBitrate: this.bitrate, fps: this.fps, scale: this.scale, reason: 'capability', mode: this.mode, effectiveMode: this.effectiveMode() });
   }
 
   setPeerFeedback(fb) {
@@ -84,7 +122,7 @@ class AdaptiveQuality {
     try {
       const params = this.sender.getParameters();
       // 远程桌面优先保住文字分辨率，拥塞时先降帧率而不是把画面缩小
-      if (this.mode !== 'smooth') params.degradationPreference = 'maintain-resolution';
+      if (this.effectiveMode() !== 'smooth') params.degradationPreference = 'maintain-resolution';
       if (params.encodings && params.encodings.length) {
         const enc = params.encodings[0];
         if (force || enc.maxBitrate !== Math.round(this.bitrate)) enc.maxBitrate = Math.round(this.bitrate);
@@ -106,14 +144,18 @@ class AdaptiveQuality {
     try {
       const stats = await this.pc.getStats();
       const samples = this.parse(stats);
+      const eff = this.effectiveMode();
       this.report = {
         ...this.report,
         ...samples,
-        tier: this.mode === 'auto' ? tierOf(this.bitrate, this.scale, this.fps) :
-          (QUALITY_TIER_NAME[this.mode] || '自动'),
+        tier: eff === 'auto' ? tierOf(this.bitrate, this.scale, this.fps) :
+          (QUALITY_TIER_NAME[eff] || '自动'),
+        mode: this.mode,
+        effectiveMode: eff,
+        hdCapable: this.hdCapable === true,
       };
       this.onReport(this.report);
-      if (this.role === 'host' && this.mode === 'auto') this.adjust(samples);
+      if (this.role === 'host' && this.mode === 'auto' && this.hdCapable === true) this.adjust(samples);
     } catch (e) {
       console.warn('[quality] tick failed:', e.message);
     }

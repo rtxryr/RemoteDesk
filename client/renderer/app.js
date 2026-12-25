@@ -2,6 +2,8 @@
 
 const $ = (id) => document.getElementById(id);
 const SELFTEST = new URLSearchParams(location.search).get('selftest') === '1';
+const HIGH_MODES = ['hd', 'ultra', 'original'];
+const LONG_CODE_RE = /^[a-f0-9]{64,256}$/i;
 
 const S = {
   config: null,
@@ -21,6 +23,14 @@ const S = {
   closing: false,
   displays: [],
   activeDisplay: null,
+  transportInfo: null,
+  transportConnected: false,
+  hdCapable: null,       // null=未评估 / false=条件不足 / true=满足高清条件
+  capState: null,
+  capCount: 0,
+  lastAgentRestartAt: 0,
+  lanStarting: false,
+  hostConfig: null,
 };
 
 function setStatus(text, cls = '') {
@@ -55,7 +65,187 @@ function updateMetrics(r) {
   $('mLoss').className = 'metric' + (r.lossPct > 4 ? ' warn' : r.lossPct !== undefined && r.lossPct < 1 ? ' good' : '');
 }
 function resetMetrics() {
-  ['mBitrate', 'mFps', 'mRtt', 'mLoss', 'mRes', 'mTier'].forEach((id) => { $(id).textContent = id === 'mTier' ? '档位 --' : $(id).textContent.split(' ')[0] + ' --'; });
+  ['mBitrate', 'mFps', 'mRtt', 'mLoss', 'mRes', 'mTier', 'mPath'].forEach((id) => {
+    const el = $(id);
+    const label = id === 'mTier' ? '档位' : id === 'mPath' ? '线路' : el.textContent.split(' ')[0];
+    el.textContent = label + ' --';
+    el.className = 'metric';
+  });
+}
+
+// 原生采集/注入使用物理像素（Per-Monitor-v2），Electron 的 bounds/size 是 DIP，需按 scaleFactor 换算
+function displayPhysical(d) {
+  if (!d) return null;
+  if (d.physical) return d.physical;
+  const sf = Number(d.scaleFactor) || 1;
+  const b = d.bounds || { x: 0, y: 0, width: d.size?.width || 0, height: d.size?.height || 0 };
+  return {
+    x: Math.round(b.x * sf),
+    y: Math.round(b.y * sf),
+    width: Math.round(b.width * sf),
+    height: Math.round(b.height * sf),
+    scaleFactor: sf,
+  };
+}
+
+function sendHostConfig() {
+  if (!S.session || S.session.role !== 'host' || !S.rtc) return;
+  S.rtc.sendControl({
+    type: 'hostConfig',
+    autoReconnect: S.config.autoReconnect !== false,
+    latencyThreshold: Number(S.config.latencyThreshold) || 600,
+    smartRoute: S.config.smartRoute !== false,
+    autoAcceptPermanent: S.config.autoAcceptPermanent !== false,
+  });
+}
+
+function sendHostQualityState() {
+  if (!S.session || S.session.role !== 'host' || !S.rtc) return;
+  const notice = S.qualityNotice || '';
+  S.qualityNotice = '';
+  S.rtc.sendControl({
+    type: 'qualityState',
+    mode: S.quality?.mode || S.config.qualityMode || 'auto',
+    effectiveMode: S.quality?.effectiveMode ? S.quality.effectiveMode() : 'smooth',
+    tier: S.quality?.report?.tier || '--',
+    hdCapable: S.hdCapable === true,
+    fps: S.quality?.report?.fps || 0,
+    rttMs: S.quality?.report?.rttMs || 0,
+    lossPct: S.quality?.report?.lossPct || 0,
+    kbps: S.quality?.report?.bitrateKbps || 0,
+    notice,
+  });
+}
+
+function updateQualityGateUi() {
+  const sel = $('qualitySelect');
+  if (!sel) return;
+  const allowHigh = S.hdCapable === true;
+  for (const opt of sel.options) {
+    if (!HIGH_MODES.includes(opt.value)) continue;
+    if (!opt.dataset.baseLabel) opt.dataset.baseLabel = opt.textContent.replace(/（条件不足）$/, '');
+    opt.disabled = !allowHigh;
+    opt.textContent = allowHigh ? opt.dataset.baseLabel : opt.dataset.baseLabel + '（条件不足）';
+  }
+  const hint = $('qualityGateHint');
+  if (hint) {
+    hint.textContent = allowHigh
+      ? '当前网络与设备条件满足高清要求，可开启高清 / 超清 / 原画'
+      : (S.session
+        ? '当前条件不足（帧率、延迟、丢包或分辨率未达标），高清及以上档位不可开启，自动模式将使用流畅档'
+        : '连接后将自动评估网络与设备条件，满足后才可开启高清及以上档位');
+  }
+  if (sel.value !== (S.config.qualityMode || 'auto') && !S.session) sel.value = S.config.qualityMode || 'auto';
+}
+
+// 被控端（编码/采集方）判定高清条件：物理分辨率 ≥ 1280×720、实测帧率 ≥ 15、延迟 ≤ 180ms、丢包 ≤ 4%
+function evaluateHostCapability(r) {
+  const ph = displayPhysical(S.activeDisplay || S.displays[0]);
+  const srcOk = !ph || (ph.width >= 1280 && ph.height >= 720);
+  const ok = srcOk
+    && (Number(r.fps) || 0) >= 15
+    && (Number(r.rttMs) || 0) <= 180
+    && (Number(r.lossPct) || 0) <= 4;
+  if (S.capState !== ok) { S.capState = ok; S.capCount = 1; } else { S.capCount++; }
+  if (S.capCount >= 2 && S.hdCapable !== ok) applyHostCapability(ok);
+}
+
+function applyHostCapability(ok) {
+  const prev = S.hdCapable;
+  S.hdCapable = Boolean(ok);
+  if (S.quality) S.quality.setCapability(S.hdCapable);
+  if (!ok) {
+    if (S.quality && HIGH_MODES.includes(S.quality.mode)) {
+      S.quality.setMode('auto');
+      S.config.qualityMode = 'auto';
+      rd.configSet({ qualityMode: 'auto' }).catch(() => {});
+      S.qualityNotice = '当前网络或设备条件不足，已回退到自动（流畅）模式';
+      toast(S.qualityNotice, 'error');
+    } else if (prev === true) {
+      S.qualityNotice = '当前条件不足，已自动降至流畅模式';
+      toast(S.qualityNotice);
+    }
+  } else if (prev === false) {
+    toast('当前条件满足高清要求，已解锁高清及以上档位', 'ok');
+  }
+  if ($('qualitySelect')) $('qualitySelect').value = S.quality?.mode || S.config.qualityMode || 'auto';
+  updateQualityGateUi();
+  sendHostQualityState();
+}
+
+function applyHostQualityState(st) {
+  if (!st || S.session?.role !== 'controller') return;
+  const prev = S.hdCapable;
+  S.hdCapable = st.hdCapable === true;
+  if (S.quality) {
+    S.quality.setCapability(S.hdCapable);
+    if (st.mode && QUALITY_PRESETS[st.mode] && S.quality.mode !== st.mode) {
+      if (!HIGH_MODES.includes(st.mode) || S.hdCapable) {
+        S.quality.mode = st.mode;
+        S.quality._resetToPreset?.();
+      }
+    }
+  }
+  if (st.mode && QUALITY_PRESETS[st.mode]) S.config.qualityMode = st.mode;
+  if ($('qualitySelect')) $('qualitySelect').value = S.config.qualityMode || 'auto';
+  if (st.tier && st.tier !== '--') $('mTier').textContent = `档位 ${st.tier}`;
+  updateQualityGateUi();
+  if (st.notice) toast(st.notice, 'error');
+  else if (!prev && S.hdCapable) toast('当前条件满足高清要求，已解锁高清及以上档位', 'ok');
+}
+
+function renderTransport(info) {
+  S.transportInfo = info || null;
+  const label = info && info.label && info.label !== '--' ? info.label : '';
+  const rtt = info && info.rttMs ? info.rttMs : 0;
+  $('mPath').textContent = label ? `线路 ${label}${rtt ? ' · ' + rtt + ' ms' : ''}` : '线路 --';
+  $('mPath').className = 'metric' + (label ? ' good' : '');
+  if (rtt > 0 && S.session) {
+    $('mRtt').textContent = `延迟 ${rtt} ms`;
+    $('mRtt').className = 'metric' + (rtt > 220 ? ' warn' : rtt < 100 ? ' good' : '');
+  }
+  renderLinkList(info);
+  if (S.session && S.transportConnected && label) setStatus(`已连接 · ${label}`, 'connected');
+}
+
+function renderLinkList(info) {
+  const box = $('linkList');
+  if (!box) return;
+  const links = info && Array.isArray(info.links) ? info.links : [];
+  box.innerHTML = '';
+  if (!links.length) {
+    const d = document.createElement('div');
+    d.className = 'hint';
+    d.textContent = '会话建立后显示各线路实时延迟';
+    box.appendChild(d);
+    return;
+  }
+  const sorted = links.slice().sort((a, b) => {
+    if (a.active !== b.active) return a.active ? -1 : 1;
+    const ra = a.rttMs > 0 ? a.rttMs : 1e9;
+    const rb = b.rttMs > 0 ? b.rttMs : 1e9;
+    return ra - rb;
+  });
+  for (const l of sorted) {
+    const ready = l.state === 'ready' && (l.mediaReady || l.kind === 'lan-tcp' || S.session?.role === 'host');
+    const row = document.createElement('div');
+    row.className = 'link-item' + (l.active ? ' active' : '') + (ready ? ' ready' : '');
+    const name = document.createElement('div');
+    name.className = 'link-name';
+    const dot = document.createElement('span');
+    dot.className = 'link-dot';
+    const txt = document.createElement('span');
+    txt.textContent = (l.active ? '当前 · ' : '') + (l.label || l.kind);
+    name.append(dot, txt);
+    const rtt = document.createElement('span');
+    rtt.className = 'link-rtt';
+    rtt.textContent = l.rttMs > 0 ? `${l.rttMs} ms`
+      : ready ? '测速中…'
+      : l.state === 'connecting' ? '连接中…'
+      : l.state === 'failed' ? '失败' : '不可用';
+    row.append(name, rtt);
+    box.appendChild(row);
+  }
 }
 
 function randomLongCode() {
@@ -71,11 +261,10 @@ function fmtTime(ts) {
 }
 
 function renderPairs() {
-  const pairs = (S.config.permanentPairs || []).filter((p) => p.role === S.role);
   for (const role of ['host', 'controller']) {
     const list = $(role === 'host' ? 'hostPairs' : 'ctrlPairs');
     const count = $(role === 'host' ? 'hostPairCount' : 'ctrlPairCount');
-    const items = pairs.filter((p) => (role === 'host' ? p.role === 'host' : p.role === 'controller'));
+    const items = (S.config.permanentPairs || []).filter((p) => p.role === role);
     count.textContent = items.length;
     list.innerHTML = '';
     if (!items.length) {
@@ -95,7 +284,7 @@ function renderPairs() {
       name.textContent = p.peerDeviceName || '远程设备';
       const sub = document.createElement('div');
       sub.className = 'pair-sub';
-      sub.textContent = (S.role === 'host' ? '主控端' : '被控端') + ' · ' + fmtTime(p.createdAt);
+      sub.textContent = (role === 'host' ? '主控端' : '被控端') + ' · ' + fmtTime(p.createdAt);
       meta.append(name, sub);
       const btns = document.createElement('div');
       btns.className = 'pair-btns';
@@ -283,15 +472,43 @@ async function verifyAndConnect() {
   }
 }
 
+async function findLanHostForPair(pair) {
+  try {
+    const hosts = await rd.lanDiscover({ timeoutMs: 700 });
+    const mine = (hosts || [])
+      .filter((h) => h && h.deviceId === pair.peerDeviceId && Number(h.port) > 0 && h.host)
+      .sort((a, b) => (a.rttMs || 9999) - (b.rttMs || 9999));
+    return mine[0] || null;
+  } catch (_) { return null; }
+}
+
 async function quickConnect(pair) {
   if (S.session) { toast('请先断开当前会话', 'error'); return; }
   try {
     setStatus('校验永久配对中', 'busy');
-    const res = await S.cloud.quick({
-      deviceId: S.config.deviceId,
-      peerDeviceId: pair.peerDeviceId,
-      longCode: pair.longCode,
-    });
+    let res = null;
+    try {
+      res = await S.cloud.quick({
+        deviceId: S.config.deviceId,
+        peerDeviceId: pair.peerDeviceId,
+        longCode: pair.longCode,
+      });
+    } catch (cloudErr) {
+      // 云端不可用/校验失败时，主控端尝试同一局域网内直连（双方都保存了永久配对）
+      if (pair.role !== 'controller') throw cloudErr;
+      const lan = await findLanHostForPair(pair);
+      if (!lan) throw cloudErr;
+      toast('云端暂不可用，正在尝试局域网直连');
+      await beginSession({
+        pairId: pair.pairId,
+        longCode: pair.longCode,
+        peerDeviceId: pair.peerDeviceId,
+        peerDeviceName: lan.deviceName || pair.peerDeviceName,
+        mode: 'permanent',
+        role: pair.role,
+      }, { bootstrap: { lanTarget: { host: lan.host, port: lan.port, rttMs: lan.rttMs } } });
+      return;
+    }
     await beginSession({
       pairId: res.pairId,
       longCode: pair.longCode,
@@ -348,8 +565,9 @@ async function startCapture(display) {
   resetCaptureCanvas();
   await rd.agentStart();
   const d = display || S.activeDisplay;
-  S.activeDisplay = d;
-  const bbox = d ? [d.bounds.x, d.bounds.y, d.bounds.width, d.bounds.height] : undefined;
+  S.activeDisplay = d || null;
+  const phys = displayPhysical(d);
+  const bbox = phys ? [phys.x, phys.y, phys.width, phys.height] : undefined;
   const started = new Promise((resolve, reject) => {
     const timer = setTimeout(() => { unsub(); reject(new Error('屏幕捕获启动超时')); }, 6000);
     const unsub = rd.onAgentEvent((m) => {
@@ -360,7 +578,7 @@ async function startCapture(display) {
   const preset = QUALITY_PRESETS[S.config.qualityMode || 'auto'] || QUALITY_PRESETS.auto;
   const ok = await rd.agentCmd({
     type: 'capture_start', fps: preset.fps, quality: preset.quality,
-    maxWidth: preset.maxWidth > 0 ? Math.min(preset.maxWidth, d ? d.bounds.width : preset.maxWidth) : 0,
+    maxWidth: preset.maxWidth > 0 ? Math.min(preset.maxWidth, phys ? phys.width : preset.maxWidth) : 0,
     ...(bbox ? { bbox } : {}),
   });
   if (!ok) throw new Error('无法启动 Win32 捕获代理');
@@ -384,19 +602,54 @@ async function startCapture(display) {
   };
 }
 
-// 手机端控制指令：画质、显示屏、隐私屏保、窗口、延迟探测与重连
+// 控制指令分发：被控端执行控制请求；主控端接收被控端下发的画质/配置状态
 async function handleHostControl(ctrl) {
-  if (!ctrl || !ctrl.type || S.session?.role !== 'host') return;
+  if (!ctrl || !ctrl.type || !S.session) return;
+  if (S.session.role === 'controller') {
+    if (ctrl.type === 'hostConfig') {
+      S.hostConfig = {
+        autoReconnect: ctrl.autoReconnect !== false,
+        latencyThreshold: Number(ctrl.latencyThreshold) || 600,
+        smartRoute: ctrl.smartRoute !== false,
+        autoAcceptPermanent: ctrl.autoAcceptPermanent !== false,
+      };
+    } else if (ctrl.type === 'qualityState') {
+      applyHostQualityState(ctrl);
+    } else if (ctrl.type === 'qualityAck') {
+      if (ctrl.rejected) {
+        toast(ctrl.reason ? `无法切换画质：${ctrl.reason}` : '当前条件不足，无法切换画质', 'error');
+        if ($('qualitySelect')) $('qualitySelect').value = S.quality?.mode || S.config.qualityMode || 'auto';
+        return;
+      }
+      applyHostQualityState({ mode: ctrl.mode, effectiveMode: ctrl.effectiveMode, tier: ctrl.tier, hdCapable: ctrl.hdCapable });
+    }
+    return;
+  }
   if (ctrl.type === 'ping') {
-    S.rtc?.sendControl({ type: 'pong', id: ctrl.id, hostTime: Date.now() });
+    S.rtc?.sendControl({ type: 'pong', id: ctrl.id, clientTime: ctrl.clientTime, hostTime: Date.now() });
   } else if (ctrl.type === 'quality') {
     const mode = String(ctrl.mode || 'auto');
-    if (QUALITY_PRESETS[mode]) {
-      S.config.qualityMode = mode;
-      await rd.configSet({ qualityMode: mode });
-      S.quality?.setMode(mode);
-      S.rtc?.sendControl({ type: 'qualityAck', mode, tier: S.quality?.report?.tier || mode });
+    if (!QUALITY_PRESETS[mode]) return;
+    if (HIGH_MODES.includes(mode) && S.quality?.hdCapable !== true) {
+      S.rtc?.sendControl({
+        type: 'qualityAck', mode: S.quality?.mode || 'auto', rejected: true, reason: '当前网络或设备条件不足',
+        tier: S.quality?.report?.tier || '--', hdCapable: false, effectiveMode: S.quality?.effectiveMode?.() || 'smooth',
+      });
+      return;
     }
+    S.config.qualityMode = mode;
+    await rd.configSet({ qualityMode: mode });
+    const ok = S.quality ? S.quality.setMode(mode) : true;
+    if (S.quality && !ok) {
+      S.rtc?.sendControl({
+        type: 'qualityAck', mode: S.quality.mode, rejected: true, reason: '当前网络或设备条件不足',
+        tier: S.quality.report?.tier || '--', hdCapable: S.quality.hdCapable === true, effectiveMode: S.quality.effectiveMode(),
+      });
+      return;
+    }
+    if ($('qualitySelect')) $('qualitySelect').value = mode;
+    sendHostQualityState();
+    S.rtc?.sendControl({ type: 'qualityAck', mode, tier: S.quality?.report?.tier || mode, effectiveMode: S.quality?.effectiveMode?.() || mode, hdCapable: S.hdCapable === true });
   } else if (ctrl.type === 'getDisplays') {
     S.displays = await rd.displays();
     S.rtc?.sendControl({ type: 'displays', data: S.displays, active: S.activeDisplay?.index ?? 0 });
@@ -405,7 +658,8 @@ async function handleHostControl(ctrl) {
     const d = S.displays.find((x) => x.index === idx);
     if (d) {
       S.activeDisplay = d;
-      await rd.agentCmd({ type: 'capture_config', bbox: [d.bounds.x, d.bounds.y, d.bounds.width, d.bounds.height] });
+      const ph = displayPhysical(d);
+      await rd.agentCmd({ type: 'capture_config', bbox: [ph.x, ph.y, ph.width, ph.height] });
       S.rtc?.sendControl({ type: 'displayAck', index: idx });
     }
   } else if (ctrl.type === 'getWindows') {
@@ -423,115 +677,191 @@ async function handleHostControl(ctrl) {
   }
 }
 
-async function beginSession(session) {
-  stopPermanentListener();
+async function beginSession(session, opts = {}) {
   if (S.session) await endSession(false);
+  stopPermanentListener();
   stopPending();
+  const bootstrap = opts.bootstrap || null;
+  // 旧版本可能保存了高清档偏好：新规则下未验证条件前统一回到自动（流畅）模式
+  if (HIGH_MODES.includes(S.config.qualityMode)) {
+    S.config.qualityMode = 'auto';
+    rd.configSet({ qualityMode: 'auto' }).catch(() => {});
+  }
   S.session = session;
+  S.transportInfo = null;
+  S.transportConnected = false;
+  S.hdCapable = null;
+  S.capState = null;
+  S.capCount = 0;
+  S.hostConfig = null;
+  S.qualityNotice = '';
+
   S.quality = new AdaptiveQuality({
     mode: S.config.qualityMode || 'auto',
     codec: S.config.codec || 'auto',
     role: session.role,
     onReport: (r) => {
+      if (S.session !== session) return;
       updateMetrics(r);
-      if (session.role === 'controller' && S.rtc) S.rtc.sendFeedback(r);
+      if (session.role === 'host') {
+        evaluateHostCapability(r);
+        sendHostQualityState();
+      } else if (S.rtc) {
+        S.rtc.sendFeedback(r);
+      }
     },
     onApply: (info) => {
-      if (session.role === 'host') {
-        // 同步调整源端采集质量：网络差时降低采集分辨率/帧率，减轻编码与带宽压力
-        const preset = QUALITY_PRESETS[S.quality?.mode || S.config.qualityMode || 'auto'] || QUALITY_PRESETS.auto;
-        const quality = S.quality?.mode === 'auto'
-          ? (info.maxBitrate >= 9_000_000 ? 92 : info.maxBitrate >= 4_000_000 ? 88 : 70)
-          : preset.quality;
-        const maxWidth = S.quality?.mode === 'auto'
-          ? (info.scale >= 1.4 ? 1920 : info.scale >= 1.12 ? 2560 : 3200)
-          : preset.maxWidth;
-        rd.agentCmd({ type: 'capture_config', fps: info.fps, quality, maxWidth });
-        if (S.rtc) S.rtc.post('quality', { ...info, tier: S.quality.report.tier, mode: S.quality.mode }).catch(() => {});
+      if (S.session !== session || session.role !== 'host') return;
+      // 同步调整源端采集质量：网络差时降低采集分辨率/帧率，减轻编码与带宽压力
+      const eff = S.quality ? S.quality.effectiveMode() : 'smooth';
+      const preset = QUALITY_PRESETS[eff] || QUALITY_PRESETS.auto;
+      const quality = eff === 'auto'
+        ? (info.maxBitrate >= 9_000_000 ? 92 : info.maxBitrate >= 4_000_000 ? 88 : 70)
+        : preset.quality;
+      const maxWidth = eff === 'auto'
+        ? (info.scale >= 1.4 ? 1920 : info.scale >= 1.12 ? 2560 : 3200)
+        : preset.maxWidth;
+      rd.agentCmd({ type: 'capture_config', fps: info.fps, quality, maxWidth });
+      if (S.rtc) {
+        S.rtc.post('quality', {
+          ...info,
+          tier: S.quality?.report?.tier || '--',
+          mode: S.quality?.mode || 'auto',
+          effectiveMode: eff,
+          hdCapable: S.hdCapable === true,
+        }).catch(() => {});
       }
     },
   });
 
-  $('placeholderTitle').textContent = session.role === 'host' ? '正在共享本机桌面' : '正在建立 P2P 直连';
+  $('placeholderTitle').textContent = session.role === 'host' ? '正在共享本机桌面' : '正在建立最优直连';
   $('placeholderDesc').textContent = session.role === 'host'
     ? '已匹配成功，等待主控端接入；本机鼠标键盘将受对方控制'
-    : '正在穿透 NAT 建立设备间直连，随后即可操作远程 Windows 桌面';
+    : '正在并行建立云端与局域网线路，自动选择最低延迟线路并预热画面';
   $('btnDisconnect').hidden = false;
   $('btnFullscreen').hidden = session.role !== 'controller';
   $('stageTitle').textContent = `${session.peerDeviceName || '远程设备'} · ${session.role === 'host' ? '共享中' : '远程控制'}`;
-  setStatus('建立 P2P 直连中', 'busy');
+  setStatus('建立最优直连中', 'busy');
   resetMetrics();
+  updateQualityGateUi();
+  if ($('qualitySelect')) $('qualitySelect').value = S.config.qualityMode || 'auto';
 
   try {
     if (session.role === 'host') {
-      S.displays = await rd.displays();
+      S.displays = await rd.displays().catch(() => []);
       S.localStream = await startCapture(S.activeDisplay || S.displays[0]);
       await rd.agentStart();
       await rd.setControlled(true);
+      await rd.lanActive(true).catch(() => {});
     } else {
       $('localPip').hidden = true;
     }
-    S.rtc = new RemoteSession({
-      cloud: S.cloud,
-      config: S.config,
+    const mgr = new TransportManager({
       role: session.role,
-      localStream: S.localStream?.stream || null,
+      session,
+      config: S.config,
+      cloud: S.cloud,
       quality: S.quality,
-      onState: (st) => {
-        if (st === 'connected' || st === 'channel-open') {
+      getLocalStream: () => S.localStream?.stream || null,
+      onState: (st, extra) => {
+        if (S.session !== session) return;
+        if (st === 'connected') {
           clearTimeout(S.connectTimer); S.connectTimer = null;
-          setStatus('已直连 · P2P', 'connected');
+          S.transportConnected = true;
+          const label = S.transportInfo?.label || '--';
+          setStatus(label !== '--' ? `已连接 · ${label}` : '已连接', 'connected');
           $('placeholder').hidden = true;
+          if (session.role === 'host') { sendHostConfig(); sendHostQualityState(); }
+        } else if (st === 'switched') {
+          S.transportConnected = true;
+          const label = (extra && extra.label) || S.transportInfo?.label || '备用线路';
+          if (extra && extra.reason === 'failover') {
+            toast(`当前线路中断，已自动切换到备用线路：${label}`, 'ok');
+          } else {
+            toast(`已自动切换到更低延迟线路：${label}${extra && extra.rttMs ? ' · ' + extra.rttMs + ' ms' : ''}`, 'ok');
+          }
+          setStatus(`已连接 · ${label}`, 'connected');
+          $('placeholder').hidden = true;
+        } else if (st === 'recovering') {
+          S.transportConnected = false;
+          setStatus('线路中断，正在自动重连', 'busy');
+          toast('线路中断，正在自动重连…', 'error');
         } else if (st === 'failed') {
-          setStatus('直连失败（可能受对称型 NAT 限制）', 'error');
-          toast('P2P 直连失败：双方网络可能为对称型 NAT，请切换网络后重试', 'error');
+          S.transportConnected = false;
+          setStatus('连接失败（可能受对称型 NAT 限制）', 'error');
+          toast('直连失败：双方网络可能为对称型 NAT 或防火墙拦截，请切换网络后重试', 'error');
         } else if (st === 'remote-bye') {
           toast('对方已断开连接');
           endSession(false);
         }
       },
       onTrack: (stream) => {
-        $('remoteVideo').srcObject = stream;
+        if (S.session !== session || !stream) return;
+        const rv = $('remoteVideo');
+        if (rv.srcObject !== stream) rv.srcObject = stream;
+        try { rv.play().catch(() => {}); } catch (_) {}
         $('placeholder').hidden = true;
       },
-      onData: (cmd) => {
-        if (session.role === 'host' && cmd && cmd.type) {
-          if (cmd.type === 'mouse_move' && S.activeDisplay) {
-            const d = S.activeDisplay.bounds;
-            rd.agentCmd({
-              type: 'mouse_move_screen',
-              x: d.x + Math.max(0, Math.min(1, Number(cmd.x) / Math.max(S.lastFrameWidth || d.width, 1))) * d.width,
-              y: d.y + Math.max(0, Math.min(1, Number(cmd.y) / Math.max(S.lastFrameHeight || d.height, 1))) * d.height,
-            });
-          } else {
-            rd.agentCmd(cmd);
-          }
+      onData: (cmd, linkId) => {
+        if (S.session !== session || session.role !== 'host' || !cmd || !cmd.type) return;
+        if (cmd.type === 'mouse_move') {
+          const ph = displayPhysical(S.activeDisplay || S.displays[0]);
+          if (!ph) return;
+          const fx = Math.max(0, Math.min(1, (Number(cmd.x) || 0) / Math.max(S.lastFrameWidth || ph.width, 1)));
+          const fy = Math.max(0, Math.min(1, (Number(cmd.y) || 0) / Math.max(S.lastFrameHeight || ph.height, 1)));
+          rd.agentCmd({
+            type: 'mouse_move_screen',
+            x: Math.round(ph.x + fx * ph.width),
+            y: Math.round(ph.y + fy * ph.height),
+          });
+        } else {
+          rd.agentCmd(cmd);
         }
       },
-      onControl: (ctrl) => handleHostControl(ctrl),
-      onFeedback: (fb) => S.quality.setPeerFeedback(fb),
+      onControl: (ctrl) => {
+        if (S.session === session) handleHostControl(ctrl);
+      },
+      onFeedback: (fb) => {
+        if (S.session === session) S.quality?.setPeerFeedback(fb);
+      },
       onDirective: (d) => {
-        if (d && d.tier) $('mTier').textContent = `档位 ${d.tier}`;
+        if (S.session !== session || !d) return;
+        if (session.role === 'controller' && (d.mode || d.effectiveMode || d.hdCapable !== undefined)) {
+          applyHostQualityState(d);
+        } else if (d.tier) {
+          $('mTier').textContent = `档位 ${d.tier}`;
+        }
+      },
+      onTransport: (info) => {
+        if (S.session === session) renderTransport(info);
+      },
+      onMetrics: (r) => {
+        if (S.session === session) updateMetrics(r);
       },
     });
-    await S.rtc.start(session);
+    S.rtc = mgr;
+    await mgr.start(bootstrap);
+    if (S.session !== session) return;
     if (session.mode === 'permanent') savePermanentPair(session);
     setFlow('flowStepsHost', 4, 'done');
     setFlow('flowStepsCtrl', 4, 'done');
-    // 25 秒握手看门狗：超时未建立直连则释放 S.session 并重启常驻监听，避免卡死拒绝后续手机请求
+    // 25 秒握手看门狗：超时未建立可用线路则释放会话并重启常驻监听，避免卡死拒绝后续请求
     clearTimeout(S.connectTimer);
     S.connectTimer = setTimeout(() => {
-      if (S.session === session) {
-        toast('连接超时未建立 P2P 直连，已自动释放会话，可重新点击', 'error');
-        endSession(false).finally(() => startPermanentListener());
+      if (S.session === session && !S.transportConnected) {
+        toast('连接超时未建立可用线路，已自动释放会话，可重新点击', 'error');
+        endSession(false);
       }
     }, 25000);
+    if (S.transportConnected) { clearTimeout(S.connectTimer); S.connectTimer = null; }
   } catch (e) {
     console.error('[beginSession]', e);
-    setStatus('会话启动失败', 'error');
-    toast('会话启动失败：' + e.message, 'error');
-    await endSession(false).catch(() => {});
-    startPermanentListener();
+    if (S.session === session) {
+      setStatus('会话启动失败', 'error');
+      toast('会话启动失败：' + e.message, 'error');
+      await endSession(false).catch(() => {});
+      if (bootstrap?.lanIncoming?.linkId) rd.lanClose(bootstrap.lanIncoming.linkId).catch(() => {});
+    }
   }
 }
 
@@ -540,17 +870,26 @@ async function endSession(release = true) {
   clearTimeout(S.connectTimer); S.connectTimer = null;
   if (!session) { startPermanentListener(); return; }
   S.session = null;
+  S.transportInfo = null;
+  S.transportConnected = false;
+  S.hostConfig = null;
+  S.hdCapable = null;
+  S.capState = null;
+  S.capCount = 0;
+  S.qualityNotice = '';
+  S.lanStarting = false;
   if (session.role === 'host') {
-    rd.agentCmd({ type: 'privacy_off' });
-    rd.setControlled(false);
+    try { rd.agentCmd({ type: 'privacy_off' }); } catch (_) {}
+    try { rd.setControlled(false); } catch (_) {}
+    try { rd.lanActive(false); } catch (_) {}
   }
   S.activeDisplay = null;
-  if (S.rtc) { await S.rtc.stop(); S.rtc = null; }
-  if (S.quality) { S.quality.detach(); S.quality = null; }
-  if (S.localStream) {
-    await S.localStream.stop();
-    S.localStream = null;
-  }
+  const rtc = S.rtc; S.rtc = null;
+  if (rtc) { try { await rtc.stop(); } catch (_) {} }
+  const q = S.quality; S.quality = null;
+  if (q) { try { q.detach(); } catch (_) {} }
+  const ls = S.localStream; S.localStream = null;
+  if (ls) { try { await ls.stop(); } catch (_) {} }
   $('remoteVideo').srcObject = null;
   $('localVideo').srcObject = null;
   $('localPip').hidden = true;
@@ -562,6 +901,9 @@ async function endSession(release = true) {
   $('stageTitle').textContent = '远程桌面';
   setStatus('就绪');
   resetMetrics();
+  renderLinkList(null);
+  if ($('qualitySelect')) $('qualitySelect').value = S.config.qualityMode || 'auto';
+  updateQualityGateUi();
   setFlow('flowStepsHost', 1);
   setFlow('flowStepsCtrl', 1);
 
@@ -583,34 +925,58 @@ function setupInputForwarding() {
   const send = (cmd, unreliable = false) => {
     if (S.session?.role === 'controller' && S.rtc) S.rtc.sendInput(cmd, unreliable);
   };
-  const pointOf = (e) => {
+  // 画面按 contain 比例缩放并居中，鼠标坐标必须先映射到视频内容区域，黑边区域不发送事件
+  const contentRect = () => {
     const rect = video.getBoundingClientRect();
-    const vw = video.videoWidth || rect.width;
-    const vh = video.videoHeight || rect.height;
-    const rx = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(rect.width, 1)));
-    const ry = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(rect.height, 1)));
-    return { x: Math.round(rx * vw), y: Math.round(ry * vh) };
+    const vw = video.videoWidth || 0;
+    const vh = video.videoHeight || 0;
+    if (!vw || !vh || !rect.width || !rect.height) return null;
+    const scale = Math.min(rect.width / vw, rect.height / vh);
+    const w = vw * scale;
+    const h = vh * scale;
+    return { left: rect.left + (rect.width - w) / 2, top: rect.top + (rect.height - h) / 2, width: w, height: h, vw, vh };
+  };
+  const pointOf = (e) => {
+    const c = contentRect();
+    if (!c) return null;
+    const dx = e.clientX - c.left;
+    const dy = e.clientY - c.top;
+    if (dx < -1 || dy < -1 || dx > c.width + 1 || dy > c.height + 1) return null;
+    const rx = Math.max(0, Math.min(1, dx / c.width));
+    const ry = Math.max(0, Math.min(1, dy / c.height));
+    return { x: Math.round(rx * c.vw), y: Math.round(ry * c.vh) };
   };
   const sendMove = (e) => {
+    if (S.session?.role !== 'controller') return;
     const now = performance.now();
     if (now - S.lastMoveAt < 18) return;
+    const p = pointOf(e);
+    if (!p) return;
     S.lastMoveAt = now;
-    send({ type: 'mouse_move', ...pointOf(e) }, true);
+    send({ type: 'mouse_move', ...p }, true);
   };
+  const mouseBtn = (b) => ['left', 'middle', 'right'][b] || 'left';
+  let downSent = false;
   vp.addEventListener('mousemove', sendMove);
   vp.addEventListener('mousedown', (e) => {
     if (S.session?.role !== 'controller') return;
     e.preventDefault();
-    send({ type: 'mouse_move', ...pointOf(e) });
-    send({ type: 'mouse_down', button: ['left', 'middle', 'right'][e.button] || 'left' });
+    const p = pointOf(e);
+    if (!p) return;
+    downSent = true;
+    send({ type: 'mouse_move', ...p });
+    send({ type: 'mouse_down', button: mouseBtn(e.button) });
   });
   window.addEventListener('mouseup', (e) => {
     if (S.session?.role !== 'controller') return;
-    send({ type: 'mouse_up', button: ['left', 'middle', 'right'][e.button] || 'left' });
+    if (!downSent) return;
+    downSent = false;
+    send({ type: 'mouse_up', button: mouseBtn(e.button) });
   });
   vp.addEventListener('wheel', (e) => {
     if (S.session?.role !== 'controller') return;
     e.preventDefault();
+    if (!pointOf(e)) return;
     send({ type: 'wheel', delta: e.deltaY });
   }, { passive: false });
   vp.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -623,16 +989,28 @@ function setupInputForwarding() {
     if (k === 'Meta') return 'Meta';
     return k;
   };
+  const heldKeys = new Set();
   window.addEventListener('keydown', (e) => {
     if (S.session?.role !== 'controller') return;
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
     if (blocked.has(e.key) || e.ctrlKey || e.altKey || e.metaKey) e.preventDefault();
-    send({ type: 'key_down', key: keyName(e) });
+    const k = keyName(e);
+    heldKeys.add(k);
+    send({ type: 'key_down', key: k });
   });
   window.addEventListener('keyup', (e) => {
     if (S.session?.role !== 'controller') return;
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
-    send({ type: 'key_up', key: keyName(e) });
+    const k = keyName(e);
+    heldKeys.delete(k);
+    send({ type: 'key_up', key: k });
+  });
+  // 窗口失焦时释放仍按下的按键与鼠标，避免远端出现“粘键/一直拖拽”
+  window.addEventListener('blur', () => {
+    if (S.session?.role !== 'controller') { heldKeys.clear(); downSent = false; return; }
+    if (downSent) { downSent = false; send({ type: 'mouse_up', button: 'left' }); }
+    for (const k of heldKeys) send({ type: 'key_up', key: k });
+    heldKeys.clear();
   });
 }
 
@@ -650,26 +1028,122 @@ function startPermanentListener() {
     while (myGen === S.listenerGen && !abort.signal.aborted && !S.session && !S.closing) {
       const pairs = (S.config.permanentPairs || []).filter((p) => p && p.role === 'host' && p.pairId && p.longCode);
       if (!pairs.length) { await new Promise((r) => setTimeout(r, 4000)); continue; }
-      // 并行监听全部永久配对邮箱（最长 8 秒返回），命中任意一个立即中止其余轮询，绝不残留孤儿长轮询
+      // 并行监听全部永久配对邮箱（最长 8 秒返回）；仅在真正命中请求时才中止其余长轮询
+      const roundAbort = new AbortController();
+      const onMainAbort = () => roundAbort.abort();
+      abort.signal.addEventListener('abort', onMainAbort, { once: true });
       let hit = null;
       await Promise.all(pairs.map(async (p) => {
         try {
-          const res = await S.cloud.getSignal({ pairId: p.pairId, longCode: p.longCode, deviceId: S.config.deviceId, wait: 8 }, abort.signal);
-          if (hit || abort.signal.aborted || myGen !== S.listenerGen || S.session) return;
-          const reqMsg = (res.messages || []).find((m) => (m.type === 'hello' || m.type === 'offer') && m.from && m.from !== S.config.deviceId);
+          const res = await S.cloud.getSignal({ pairId: p.pairId, longCode: p.longCode, deviceId: S.config.deviceId, wait: 8 }, roundAbort.signal);
+          if (hit || roundAbort.signal.aborted || myGen !== S.listenerGen || S.session) return;
+          const reqMsg = (res.messages || []).find((m) => (m.type === 'hello' || m.type === 'offer' || m.type === 'c2:hello' || m.type === 'c2:offer') && m.from && m.from !== S.config.deviceId);
           if (reqMsg) hit = p;
         } catch (_) { /* 被取消或网络抖动，下一轮继续 */ }
       }));
+      abort.signal.removeEventListener('abort', onMainAbort);
       if (hit && myGen === S.listenerGen && !S.session && !S.closing) {
-        if (S.listenerAbort) { try { S.listenerAbort.abort(); } catch (_) {} }
+        try { roundAbort.abort(); } catch (_) {}
+        if (S.config.autoAcceptPermanent === false) {
+          // 已关闭自动接受：不打断监听逻辑，只做节流提示
+          if (Date.now() - (S._lastPermanentNoticeAt || 0) > 20000) {
+            S._lastPermanentNoticeAt = Date.now();
+            toast(`永久配对设备「${hit.peerDeviceName || '设备'}」正在请求连接，但已关闭自动接受`, 'ok');
+          }
+          await new Promise((r) => setTimeout(r, 1500));
+          continue;
+        }
         try { await rd.focus(); } catch (_) {}
         toast(`永久配对设备「${hit.peerDeviceName || '设备'}」请求一键连接`, 'ok');
         await quickConnect(hit);
-        break;
+        if (myGen !== S.listenerGen || S.session) break;
+        await new Promise((r) => setTimeout(r, 1500));
+        continue;
       }
       if (!abort.signal.aborted && myGen === S.listenerGen) await new Promise((r) => setTimeout(r, 400));
     }
   })().catch(() => {});
+}
+
+function rejectLan(info, reason) {
+  try { if (info && info.linkId) rd.lanClose(info.linkId); } catch (_) {}
+}
+
+// 局域网直连握手：主控端发起 TCP/WebRTC 局域网线路时，被控端校验身份后自动接受
+async function handleLanIncoming(info) {
+  if (!info || !info.linkId) return;
+  const h = info.hello || {};
+  if (S.closing || S.session?.role === 'controller') { rejectLan(info, 'busy'); return; }
+  if (!h.pairId || !h.deviceId || !h.longCode || !LONG_CODE_RE.test(String(h.longCode))) { rejectLan(info, 'forbidden'); return; }
+  if (S.lanStarting) {
+    // 正在启动被控会话：等待其完成后再处理后续线路请求
+    const t0 = Date.now();
+    while (S.lanStarting && Date.now() - t0 < 2500 && !S.closing) await new Promise((r) => setTimeout(r, 100));
+  }
+  if (S.session && S.session.role === 'host') {
+    const sess = S.session;
+    const matchSession = h.pairId === sess.pairId && h.longCode === sess.longCode && h.deviceId === sess.peerDeviceId;
+    if (!matchSession) { rejectLan(info, 'forbidden'); return; }
+    // TransportManager 尚未创建（被控端正在启动采集）：提前接受握手，等管理器就绪后再挂接线路
+    if (!S.rtc) {
+      try { await rd.lanDecide(info.linkId, { accept: true }); } catch (_) {}
+    }
+    const t0 = Date.now();
+    while (!S.rtc && S.session === sess && Date.now() - t0 < 4000 && !S.closing) await new Promise((r) => setTimeout(r, 80));
+    if (S.rtc && S.session === sess && S.rtc.matchIncoming(info)) {
+      await S.rtc.adoptIncomingLan(info);
+    } else {
+      rejectLan(info, 'forbidden');
+    }
+    return;
+  }
+  if (S.session) { rejectLan(info, 'busy'); return; }
+  if (S.config.autoAcceptPermanent === false) { rejectLan(info, 'disabled'); return; }
+  const pair = (S.config.permanentPairs || []).find((p) => p && p.role === 'host' && p.pairId === h.pairId && p.longCode === h.longCode && p.peerDeviceId === h.deviceId);
+  if (!pair) { rejectLan(info, 'forbidden'); return; }
+  S.lanStarting = true;
+  try {
+    const dec = await rd.lanDecide(info.linkId, { accept: true }).catch(() => false);
+    if (dec === false) { S.lanStarting = false; return; }
+    if (S.session || S.closing) { S.lanStarting = false; rejectLan(info, 'busy'); return; }
+    try { await rd.focus(); } catch (_) {}
+    toast(`永久配对设备「${h.deviceName || pair.peerDeviceName || '设备'}」正在通过局域网直连本机`, 'ok');
+    const p = beginSession({
+      pairId: pair.pairId,
+      longCode: pair.longCode,
+      peerDeviceId: h.deviceId,
+      peerDeviceName: h.deviceName || pair.peerDeviceName || '远程设备',
+      mode: pair.mode || 'permanent',
+      role: 'host',
+    }, { bootstrap: { lanIncoming: info } });
+    S.lanStarting = false;
+    await p;
+  } catch (e) {
+    S.lanStarting = false;
+    rejectLan(info, 'error');
+    throw e;
+  }
+}
+
+// 采集代理异常退出：自动重启采集并替换各线路上的视频轨，避免远端画面永久卡死
+async function onAgentExit(code) {
+  if (!S.session || S.session.role !== 'host' || S.closing) return;
+  const now = Date.now();
+  if (now - (S.lastAgentRestartAt || 0) < 10000) return;
+  S.lastAgentRestartAt = now;
+  console.warn('[agent] exited', code, 'restarting capture');
+  toast('屏幕采集组件异常退出，正在恢复画面…', 'error');
+  try {
+    const d = S.activeDisplay || S.displays[0];
+    S.localStream = await startCapture(d);
+    if (!S.session || S.session.role !== 'host') return;
+    const track = S.localStream.stream.getVideoTracks()[0];
+    if (track) S.rtc?.replaceLocalTrack(track);
+    await rd.agentStart();
+    await rd.setControlled(true);
+  } catch (e) {
+    toast('画面恢复失败：' + (e.message || e), 'error');
+  }
 }
 
 const ICON_MAX = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2"></rect></svg>';
@@ -691,13 +1165,18 @@ function setSwitch(id, on) {
   el.setAttribute('aria-checked', String(Boolean(on)));
 }
 
-function syncModeSegment(mode) {
-  S.mode = mode;
-  document.querySelectorAll('#modeSegment .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+function syncModeSegment(mode, persist = false) {
+  const m = mode === 'temporary' ? 'temporary' : 'permanent';
+  S.mode = m;
+  document.querySelectorAll('#modeSegment .seg-btn, #modeSegmentSetting .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === m));
   if ($('modeHint')) {
-    $('modeHint').textContent = mode === 'permanent'
+    $('modeHint').textContent = m === 'permanent'
       ? '永久匹配：一次配对后保存在本机，后续一键直连'
       : '临时匹配：断开后云端与本机都会删除该设备记录';
+  }
+  if (persist) {
+    S.config.mode = m;
+    rd.configSet({ mode: m }).catch(() => {});
   }
 }
 
@@ -713,8 +1192,9 @@ function renderPcDisplays(list) {
   }
   list.forEach((d, i) => {
     const el = document.createElement('div');
+    const ph = displayPhysical(d);
     el.className = 'display-item' + (d.primary ? ' active' : '');
-    el.textContent = `${d.label || '显示器 ' + (i + 1)} · ${d.size.width}×${d.size.height}${d.primary ? '（主屏）' : ''}`;
+    el.textContent = `${d.label || '显示器 ' + (i + 1)} · ${ph ? `${ph.width}×${ph.height}` : `${d.size.width}×${d.size.height}`}${d.primary ? '（主屏）' : ''}`;
     box.appendChild(el);
   });
 }
@@ -742,6 +1222,10 @@ function bindSettings() {
     modal.hidden = false;
     gear.classList.add('active');
     selectSettingsSection(sect);
+    if ($('deviceNameSettingInput')) $('deviceNameSettingInput').value = S.config.deviceName || '';
+    syncModeSegment(S.config.mode || S.mode);
+    renderLinkList(S.transportInfo);
+    updateQualityGateUi();
     rd.displays().then(renderPcDisplays).catch(() => {});
     rd.downloadStatus().then(applyDownloadStatus).catch(() => {});
   };
@@ -773,9 +1257,21 @@ function bindSettings() {
   };
 
   // 连接设置
+  if ($('deviceNameSettingInput')) {
+    $('deviceNameSettingInput').value = S.config.deviceName || '';
+    $('deviceNameSettingInput').onchange = async () => {
+      const name = $('deviceNameSettingInput').value.trim() || S.info.hostname || 'Windows 设备';
+      S.config.deviceName = name;
+      $('deviceNameSettingInput').value = name;
+      if ($('deviceNameInput')) $('deviceNameInput').value = name;
+      $('deviceNameTop').textContent = name;
+      await rd.configSet({ deviceName: name });
+      toast('设备名称已更新');
+    };
+  }
   syncModeSegment(S.config.mode || 'permanent');
-  document.querySelectorAll('#modeSegment .seg-btn').forEach((btn) => {
-    btn.onclick = () => syncModeSegment(btn.dataset.mode);
+  document.querySelectorAll('#modeSegment .seg-btn, #modeSegmentSetting .seg-btn').forEach((btn) => {
+    btn.onclick = () => syncModeSegment(btn.dataset.mode, true);
   });
   setSwitch('autoAcceptSwitch', S.config.autoAcceptPermanent !== false);
   $('autoAcceptSwitch').onclick = async () => {
@@ -783,6 +1279,7 @@ function bindSettings() {
     setSwitch('autoAcceptSwitch', on);
     S.config.autoAcceptPermanent = on;
     await rd.configSet({ autoAcceptPermanent: on });
+    sendHostConfig();
   };
   setSwitch('autoReconnectSwitch', S.config.autoReconnect !== false);
   $('autoReconnectSwitch').onclick = async () => {
@@ -790,11 +1287,23 @@ function bindSettings() {
     setSwitch('autoReconnectSwitch', on);
     S.config.autoReconnect = on;
     await rd.configSet({ autoReconnect: on });
+    sendHostConfig();
   };
   $('latencyThresholdSelect').value = String(S.config.latencyThreshold || 600);
   $('latencyThresholdSelect').onchange = async () => {
     S.config.latencyThreshold = Number($('latencyThresholdSelect').value);
     await rd.configSet({ latencyThreshold: S.config.latencyThreshold });
+    sendHostConfig();
+  };
+  setSwitch('smartRouteSwitch', S.config.smartRoute !== false);
+  $('smartRouteSwitch').onclick = async () => {
+    const on = !$('smartRouteSwitch').classList.contains('on');
+    setSwitch('smartRouteSwitch', on);
+    S.config.smartRoute = on;
+    await rd.configSet({ smartRoute: on });
+    S.rtc?.setSmartRoute(on);
+    sendHostConfig();
+    toast(on ? '已开启多线路智能选路' : '已关闭多线路智能选路（仅保留云端线路）');
   };
 
   // 显示与隐私
@@ -838,12 +1347,14 @@ function bindUI() {
     };
   });
   document.querySelectorAll('#hostPanel .seg-btn').forEach((btn) => {
-    btn.onclick = () => syncModeSegment(btn.dataset.mode);
+    btn.onclick = () => syncModeSegment(btn.dataset.mode, true);
   });
   $('deviceNameInput').value = S.config.deviceName || '';
   $('deviceNameInput').onchange = async () => {
     const name = $('deviceNameInput').value.trim() || S.info.hostname || 'Windows 设备';
     S.config.deviceName = name;
+    $('deviceNameInput').value = name;
+    if ($('deviceNameSettingInput')) $('deviceNameSettingInput').value = name;
     $('deviceNameTop').textContent = name;
     await rd.configSet({ deviceName: name });
   };
@@ -864,12 +1375,53 @@ function bindUI() {
     else vp.requestFullscreen?.();
   };
 
+  if (HIGH_MODES.includes(S.config.qualityMode)) S.config.qualityMode = 'auto';
   $('qualitySelect').value = S.config.qualityMode || 'auto';
+  updateQualityGateUi();
   $('codecSelect').value = S.config.codec || 'auto';
   $('qualitySelect').onchange = async () => {
-    S.config.qualityMode = $('qualitySelect').value;
-    await rd.configSet({ qualityMode: S.config.qualityMode });
-    S.quality?.setMode(S.config.qualityMode);
+    const sel = $('qualitySelect');
+    const mode = sel.value;
+    const revert = () => { sel.value = S.quality?.mode || S.config.qualityMode || 'auto'; updateQualityGateUi(); };
+    if (!QUALITY_PRESETS[mode]) { revert(); return; }
+    // 高清及以上档位：实测条件未达标时禁止开启
+    if (HIGH_MODES.includes(mode) && S.hdCapable !== true) {
+      revert();
+      toast(S.session
+        ? '当前网络或设备条件不足，无法开启高清及以上档位'
+        : '高清及以上档位需在连接后经实测条件评估达标才可开启', 'error');
+      return;
+    }
+    const isHost = S.session?.role === 'host';
+    const isController = S.session?.role === 'controller';
+    if (isController) {
+      if (S.quality) {
+        const ok = S.quality.setMode(mode);
+        if (!ok) { revert(); toast('当前网络或设备条件不足，无法切换', 'error'); return; }
+      }
+      S.config.qualityMode = mode;
+      await rd.configSet({ qualityMode: mode });
+      S.rtc?.sendControl({ type: 'quality', mode });
+      toast('已请求被控端切换画质');
+      updateQualityGateUi();
+      return;
+    }
+    if (isHost && S.quality) {
+      const ok = S.quality.setMode(mode);
+      if (!ok) { revert(); toast('当前网络或设备条件不足，无法开启高清及以上档位', 'error'); return; }
+    }
+    S.config.qualityMode = mode;
+    await rd.configSet({ qualityMode: mode });
+    if (isHost) {
+      sendHostQualityState();
+      S.rtc?.post('quality', {
+        mode,
+        effectiveMode: S.quality?.effectiveMode?.() || mode,
+        tier: S.quality?.report?.tier || '--',
+        hdCapable: S.hdCapable === true,
+      }).catch(() => {});
+    }
+    updateQualityGateUi();
     toast('画质策略已更新');
   };
   $('codecSelect').onchange = async () => {
@@ -895,8 +1447,14 @@ async function init() {
   rd.onAgentEvent((m) => {
     if (m.type === 'window_list' && S.rtc) {
       S.rtc.sendControl({ type: 'windows', data: m.windows || [] });
+    } else if (m.type === 'agent_exit') {
+      onAgentExit(m.code).catch(() => {});
     }
   });
+  rd.onLanIncoming((info) => { handleLanIncoming(info).catch(() => rejectLan(info, 'error')); });
+  rd.onLanMessage((evt) => { S.rtc?.onLanMessage(evt); });
+  rd.onLanFrame((evt) => { S.rtc?.onLanFrame(evt); });
+  rd.onLanClosed((evt) => { S.rtc?.onLanClosed(evt); });
   bindUI();
   setupInputForwarding();
   renderPairs();
@@ -944,6 +1502,14 @@ async function runSelftest() {
       rd.agentCmd({ type: 'ping' });
     });
     return { ok: started && pong };
+  });
+  await check('lanhub', async () => {
+    const info = await rd.lanInfo();
+    if (!info || !info.tcpPort || !info.udpPort) throw new Error('局域网直连服务未启动');
+    const found = await rd.lanDiscover({ timeoutMs: 900, targets: [`127.0.0.1:${info.udpPort}`] });
+    const hit = (found || []).find((h) => h && h.deviceId === S.config.deviceId && Number(h.port) === info.tcpPort);
+    if (!hit) throw new Error('局域网发现未返回本机广播');
+    return { ok: true, tcpPort: info.tcpPort, udpPort: info.udpPort, discoveredPort: hit.port, rttMs: hit.rttMs };
   });
   let captureHandle = null;
   await check('capture', async () => {

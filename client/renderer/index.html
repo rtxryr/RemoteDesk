@@ -94,7 +94,7 @@
             <div class="step active" data-step="1">1 · 长码已提交云端</div>
             <div class="step" data-step="2">2 · 等待对方校验短码</div>
             <div class="step" data-step="3">3 · 云端校验长码并配对</div>
-            <div class="step" data-step="4">4 · 建立 P2P 直连</div>
+            <div class="step" data-step="4">4 · 建立最优直连</div>
           </div>
         </div>
 
@@ -122,7 +122,7 @@
           <div class="step" data-step="1">1 · 向云端校验 4 位短码</div>
           <div class="step" data-step="2">2 · 接收并核对云端长码</div>
           <div class="step" data-step="3">3 · 校验通过完成配对</div>
-          <div class="step" data-step="4">4 · 建立 P2P 直连</div>
+          <div class="step" data-step="4">4 · 建立最优直连</div>
         </div>
 
         <div class="pairs-block">
@@ -143,6 +143,7 @@
           <span class="metric" id="mLoss">丢包 --</span>
           <span class="metric" id="mRes">分辨率 --</span>
           <span class="metric" id="mTier">档位 --</span>
+          <span class="metric" id="mPath">线路 --</span>
         </div>
         <div class="stage-actions">
           <button class="ghost-btn" id="btnFullscreen" type="button" title="全屏显示" hidden>
@@ -154,6 +155,7 @@
 
       <div class="viewport" id="viewport">
         <video id="remoteVideo" autoplay playsinline></video>
+        <video id="prewarmVideo" class="prewarm-video" muted autoplay playsinline></video>
         <div class="placeholder" id="placeholder">
           <div class="placeholder-art" aria-hidden="true">
             <svg viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -206,7 +208,7 @@
           <div class="setting-card">
             <div class="setting-row">
               <div><div class="setting-name">设备名称</div><div class="setting-sub">对方在配对与设备列表中看到的名字</div></div>
-              <input class="text-input compact" id="deviceNameInput" maxlength="32" placeholder="例如：书房电脑" autocomplete="off">
+              <input class="text-input compact" id="deviceNameSettingInput" maxlength="32" placeholder="例如：书房电脑" autocomplete="off">
             </div>
             <div class="setting-row">
               <div><div class="setting-name">顶层悬浮图标</div><div class="setting-sub">被控时在屏幕最顶层显示图标，可长按拖动与贴边隐藏</div></div>
@@ -220,7 +222,7 @@
             <div class="setting-label">设备匹配</div>
             <div class="setting-row">
               <div><div class="setting-name">默认匹配方式</div><div class="setting-sub">永久匹配一次后可一键连接；临时匹配断开后删除设备记录</div></div>
-              <div class="segment small" id="modeSegment">
+              <div class="segment small" id="modeSegmentSetting">
                 <button class="seg-btn active" data-mode="permanent" type="button">永久</button>
                 <button class="seg-btn" data-mode="temporary" type="button">临时</button>
               </div>
@@ -244,7 +246,15 @@
                 <option value="900">900 ms（宽松）</option>
               </select>
             </div>
-            <div class="hint">画面与键鼠均走设备间 WebRTC P2P 直连，无需公网 IP；云端仅用于邀请码配对与信令转发，且服务配置已内置不可修改。</div>
+            <div class="setting-row">
+              <div><div class="setting-name">多线路智能选路</div><div class="setting-sub">同时保持云端 P2P 与局域网直连多条线路，后台测速并预热画面，自动切换到最低延迟线路</div></div>
+              <button class="switch" id="smartRouteSwitch" type="button" role="switch" aria-checked="true"><span></span></button>
+            </div>
+            <div class="hint">同网络下自动建立局域网直连（WebRTC 与 TCP 双线路）；其余情况走云端信令的 WebRTC P2P 直连，无需公网 IP。云端仅用于邀请码配对与信令转发。</div>
+          </div>
+          <div class="setting-card">
+            <div class="setting-label">实时线路</div>
+            <div class="link-list" id="linkList"><div class="hint">会话建立后显示各线路实时延迟</div></div>
           </div>
         </section>
 
@@ -261,6 +271,7 @@
                 <option value="original">原画</option>
               </select>
             </div>
+            <div class="hint" id="qualityGateHint">连接后将自动评估网络与设备条件，满足后才可开启高清及以上档位</div>
             <div class="setting-row">
               <div><div class="setting-name">编码偏好</div><div class="setting-sub">H.264 硬件加速快，VP9 文字更锐利</div></div>
               <select class="text-input compact" id="codecSelect">
@@ -309,8 +320,8 @@
               <svg viewBox="0 0 48 48" fill="none"><rect x="5" y="7" width="38" height="27" rx="8" stroke="currentColor" stroke-width="2.4"/><path d="M18 40h12M24 34v6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M14 20l5 4.5-5 4.5M22.5 29h8" stroke="var(--ok)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </div>
             <div class="about-name">RemoteDesk</div>
-            <div class="about-ver" id="aboutVersion">版本 0.0.6 · Windows</div>
-            <div class="hint">P2P 直连远程控制 · 云端服务配置已内置且不可修改</div>
+            <div class="about-ver" id="aboutVersion">版本 0.0.7 · Windows</div>
+            <div class="hint">P2P 直连远程控制 · 支持局域网直连与多线路智能选路 · 云端服务配置已内置且不可修改</div>
           </div>
         </section>
       </div>
@@ -323,6 +334,7 @@
 <script src="cloud.js"></script>
 <script src="quality.js"></script>
 <script src="rtc.js"></script>
+<script src="transports.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
