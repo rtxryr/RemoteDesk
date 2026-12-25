@@ -9,13 +9,17 @@ if (!saved.deviceId) {
   localStorage.setItem(STORE_KEY, JSON.stringify(saved));
 }
 
+const HIGH_MODES = ['hd', 'ultra', 'original'];
 const S = {
   cloud: new CloudClient(),
   deviceId: saved.deviceId,
   session: null,
   rtc: null,
   connected: false,
-  quality: saved.quality || 'auto',
+  quality: HIGH_MODES.includes(saved.quality) ? 'auto' : (saved.quality || 'auto'),
+  hdCapable: null,
+  hostConfig: null,
+  lastReconnectAt: 0,
   privacy: false,
   displays: [],
   activeDisplay: 0,
@@ -40,23 +44,39 @@ function toast(msg, error = false) {
   toast._t = setTimeout(() => { el.hidden = true; }, 3200);
 }
 
+function canAutoReconnect() {
+  return !S.hostConfig || S.hostConfig.autoReconnect !== false;
+}
+
+function attemptReconnect(reason) {
+  if (!S.rtc || !S.rtc.active) return;
+  if (!canAutoReconnect()) return;
+  const now = Date.now();
+  if (now - S.lastReconnectAt < 12000) return;
+  S.lastReconnectAt = now;
+  S.rtc.reconnect(true).catch(() => {});
+}
+
 function setLatency(ms) {
   S.latency = ms;
   $('latencyMs').textContent = String(Math.round(ms));
   const bars = $('signalBars');
-  // 3格绿：低延迟；2格黄：中等；1格红：较高；极高时中断重连
+  const threshold = (S.hostConfig && Number(S.hostConfig.latencyThreshold)) || 600;
+  // 3格绿：低延迟；2格黄：中等；1格红：较高；超过电脑端设定阈值时触发重连
   let level = 3;
-  if (ms > 600) level = 0;
-  else if (ms > 300) level = 1;
-  else if (ms > 120) level = 2;
+  if (ms > threshold) level = 0;
+  else if (ms > threshold * 0.5) level = 1;
+  else if (ms > threshold * 0.2) level = 2;
   bars.dataset.level = String(level);
-  if (ms > 600) {
+  if (ms > threshold) {
     S.badCount++;
     if (S.badCount >= 3) {
       S.badCount = 0;
-      toast('网络延迟极高，正在中断重连', true);
-      S.rtc?.sendControl({ type: 'reconnect', reason: 'high-latency' });
-      S.rtc?.reconnect(true).catch(() => {});
+      if (canAutoReconnect()) {
+        toast('网络延迟极高，正在中断重连', true);
+        S.rtc?.sendControl({ type: 'reconnect', reason: 'high-latency' });
+        attemptReconnect('high-latency');
+      }
     }
   } else {
     S.badCount = 0;
@@ -107,8 +127,12 @@ function openPanel(name) {
 }
 
 function renderQuality() {
+  const allowHigh = S.hdCapable === true;
   document.querySelectorAll('.quality-item').forEach((el) => {
+    const high = HIGH_MODES.includes(el.dataset.mode);
     el.classList.toggle('selected', el.dataset.mode === S.quality);
+    el.disabled = high && !allowHigh;
+    el.style.opacity = high && !allowHigh ? '0.42' : '';
   });
 }
 
@@ -126,7 +150,12 @@ function renderDisplays() {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'display-item' + (d.index === S.activeDisplay ? ' active' : '');
-    btn.textContent = `${d.label || '显示器 ' + (d.index + 1)} · ${d.size.width}×${d.size.height}`;
+    const ph = d.physical || (d.bounds ? {
+      width: Math.round(d.bounds.width * (Number(d.scaleFactor) || 1)),
+      height: Math.round(d.bounds.height * (Number(d.scaleFactor) || 1)),
+    } : null);
+    const size = ph ? `${ph.width}×${ph.height}` : `${d.size?.width || '?'}×${d.size?.height || '?'}`;
+    btn.textContent = `${d.label || '显示器 ' + (d.index + 1)} · ${size}`;
     btn.onclick = () => {
       S.activeDisplay = d.index;
       S.rtc?.sendControl({ type: 'setDisplay', index: d.index });
@@ -161,9 +190,26 @@ function renderWindows(list) {
   });
 }
 
+function applyHostQualityState(st) {
+  if (!st) return;
+  const prev = S.hdCapable;
+  S.hdCapable = st.hdCapable === true;
+  if (st.mode && ['auto', 'smooth', 'hd', 'ultra', 'original'].includes(st.mode)) {
+    if (!HIGH_MODES.includes(st.mode) || S.hdCapable) {
+      S.quality = st.mode;
+      saved.quality = S.quality;
+      localStorage.setItem(STORE_KEY, JSON.stringify(saved));
+    }
+  }
+  renderQuality();
+  if (st.notice) toast(st.notice, true);
+  else if (!prev && S.hdCapable) toast('当前条件满足高清要求，已解锁高清及以上档位');
+}
+
 function handleControl(msg) {
   if (!msg || !msg.type) return;
   if (msg.type === 'pong') {
+    // 使用发送时的时间戳计算 RTT；不再出现 1ms 假延迟
     const rtt = Date.now() - Number(msg.clientTime || Date.now());
     setLatency(Math.max(1, rtt));
   } else if (msg.type === 'displays') {
@@ -172,7 +218,21 @@ function handleControl(msg) {
     renderDisplays();
   } else if (msg.type === 'windows') {
     renderWindows(msg.data || []);
+  } else if (msg.type === 'hostConfig') {
+    S.hostConfig = {
+      autoReconnect: msg.autoReconnect !== false,
+      latencyThreshold: Number(msg.latencyThreshold) || 600,
+      smartRoute: msg.smartRoute !== false,
+    };
+  } else if (msg.type === 'qualityState') {
+    applyHostQualityState(msg);
   } else if (msg.type === 'qualityAck') {
+    if (msg.rejected) {
+      toast(msg.reason ? ('无法切换画质：' + msg.reason) : '当前条件不足，无法切换画质', true);
+      if (msg.mode) S.quality = msg.mode;
+      renderQuality();
+      return;
+    }
     S.quality = msg.mode || S.quality;
     saved.quality = S.quality;
     localStorage.setItem(STORE_KEY, JSON.stringify(saved));
@@ -193,6 +253,7 @@ function onRtcState(st) {
     S.connectingPairId = null;
     setConnectBanner('');
     S.connected = true;
+    S.lastReconnectAt = 0;
     $('pairScreen').hidden = true;
     $('rail').hidden = false;
     $('onlineDot').style.background = 'var(--green)';
@@ -200,10 +261,15 @@ function onRtcState(st) {
     startPingLoop();
     S.rtc?.sendControl({ type: 'getDisplays' });
   } else if (st === 'failed') {
+    const was = S.connected;
     S.connected = false;
-    setLatency(999);
-    toast('P2P 直连中断，正在重连', true);
-    S.rtc?.reconnect(true).catch(() => {});
+    $('signalBars').dataset.level = '0';
+    if (canAutoReconnect()) {
+      if (was) toast('P2P 直连中断，正在重连', true);
+      attemptReconnect('failed');
+    } else if (was) {
+      toast('连接已中断（电脑端已关闭自动重连）', true);
+    }
   } else if (st === 'remote-bye') {
     toast('电脑端已结束远程控制');
     endSession(false);
@@ -295,6 +361,10 @@ function stopSession() {
   S.privacy = false;
   S.displays = [];
   S.badCount = 0;
+  S.hdCapable = null;
+  S.hostConfig = null;
+  S.lastReconnectAt = 0;
+  renderQuality();
 }
 
 async function endSession(release = true) {
@@ -415,10 +485,20 @@ function sendInput(cmd, unreliable = false) {
 function videoPoint(clientX, clientY) {
   const video = $('remoteVideo');
   const rect = video.getBoundingClientRect();
-  const vw = video.videoWidth || rect.width;
-  const vh = video.videoHeight || rect.height;
-  const rx = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(rect.width, 1)));
-  const ry = Math.max(0, Math.min(1, (clientY - rect.top) / Math.max(rect.height, 1)));
+  const vw = video.videoWidth || 0;
+  const vh = video.videoHeight || 0;
+  if (!vw || !vh || !rect.width || !rect.height) return null;
+  // 画面按 contain 比例缩放居中，先映射到视频内容区域；黑边区域返回 null 不发送事件
+  const scale = Math.min(rect.width / vw, rect.height / vh);
+  const w = vw * scale;
+  const h = vh * scale;
+  const left = rect.left + (rect.width - w) / 2;
+  const top = rect.top + (rect.height - h) / 2;
+  const dx = clientX - left;
+  const dy = clientY - top;
+  if (dx < -2 || dy < -2 || dx > w + 2 || dy > h + 2) return null;
+  const rx = Math.max(0, Math.min(1, dx / w));
+  const ry = Math.max(0, Math.min(1, dy / h));
   return { x: Math.round(rx * vw), y: Math.round(ry * vh) };
 }
 
@@ -433,6 +513,8 @@ function setupGestures() {
   let lastDist = 0;
   let longPressTimer = null;
   let ignoreUntil = 0;
+  let pinchAcc = 0;
+  let wheelAcc = 0;
 
   const centerOf = () => {
     const arr = [...touches.values()];
@@ -459,8 +541,9 @@ function setupGestures() {
       clearLong();
       longPressTimer = setTimeout(() => {
         if (mode === 'tap' && touches.size === 1) {
-          mode = 'drag';
           const p = videoPoint(startCenter.x, startCenter.y);
+          if (!p) return;
+          mode = 'drag';
           sendInput({ type: 'mouse_move', ...p });
           sendInput({ type: 'mouse_down', button: 'left' });
           toast('拖拽中');
@@ -471,6 +554,8 @@ function setupGestures() {
       mode = 'twoFinger';
       startDist = distOf();
       lastDist = startDist;
+      pinchAcc = 0;
+      wheelAcc = 0;
     }
   }, { passive: false });
 
@@ -485,21 +570,31 @@ function setupGestures() {
 
     if (mode === 'drag' && touches.size === 1) {
       const p = videoPoint(c.x, c.y);
-      sendInput({ type: 'mouse_move', ...p }, true);
+      if (p) sendInput({ type: 'mouse_move', ...p }, true);
     } else if (touches.size === 2) {
       const d = distOf();
       if (mode !== 'pinch' && Math.abs(d - startDist) > 28) {
         mode = 'pinch';
+        pinchAcc = 0;
       }
       if (mode === 'pinch') {
-        const factor = lastDist ? d / lastDist : 1;
-        if (Math.abs(d - lastDist) > 2) sendInput({ type: 'zoom', factor });
+        // 电脑端 zoom 指令按 delta 换算为 Ctrl+滚轮刻度，这里累积位移达到阈值再下发
+        pinchAcc += (d - lastDist) * 1.5;
+        if (Math.abs(pinchAcc) >= 60) {
+          const delta = Math.round(pinchAcc);
+          pinchAcc = 0;
+          sendInput({ type: 'zoom', delta });
+        }
       } else if (mode === 'twoFinger' && dt > 120 && lastCenter) {
         const dy = lastCenter.y - c.y;
         const dx = lastCenter.x - c.x;
-        if (Math.abs(dy) > 4 || Math.abs(dx) > 4) {
-          sendInput({ type: 'wheel', delta: dy * 2.4 });
-          if (Math.abs(dx) > 4) sendInput({ type: 'wheel', deltaX: dx * 2.4 });
+        if (Math.abs(dy) > 2 || Math.abs(dx) > 2) {
+          wheelAcc += dy * 2.4;
+          if (Math.abs(wheelAcc) >= 50) {
+            const delta = Math.round(wheelAcc);
+            wheelAcc = 0;
+            sendInput({ type: 'wheel', delta });
+          }
         }
       }
       lastDist = d;
@@ -520,15 +615,19 @@ function setupGestures() {
     } else if (mode === 'twoFinger' && nBefore === 2 && dt < 260 && Math.hypot(c.x - startCenter.x, c.y - startCenter.y) < 18) {
       // 双指轻点 = 右键单击
       const p = videoPoint(c.x, c.y);
-      sendInput({ type: 'mouse_move', ...p });
-      sendInput({ type: 'mouse_down', button: 'right' });
-      sendInput({ type: 'mouse_up', button: 'right' });
+      if (p) {
+        sendInput({ type: 'mouse_move', ...p });
+        sendInput({ type: 'mouse_down', button: 'right' });
+        sendInput({ type: 'mouse_up', button: 'right' });
+      }
     } else if (mode === 'tap' && touches.size === 0 && dt < 300 && Math.hypot(c.x - startCenter.x, c.y - startCenter.y) < 16) {
       // 单指轻点 = 左键单击
       const p = videoPoint(startCenter.x, startCenter.y);
-      sendInput({ type: 'mouse_move', ...p });
-      sendInput({ type: 'mouse_down', button: 'left' });
-      sendInput({ type: 'mouse_up', button: 'left' });
+      if (p) {
+        sendInput({ type: 'mouse_move', ...p });
+        sendInput({ type: 'mouse_down', button: 'left' });
+        sendInput({ type: 'mouse_up', button: 'left' });
+      }
     }
     clearLong();
     if (touches.size === 0) mode = null;
@@ -734,12 +833,16 @@ function bindUI() {
   document.querySelectorAll('.quality-item').forEach((btn) => {
     btn.onclick = () => {
       const mode = btn.dataset.mode;
+      if (HIGH_MODES.includes(mode) && S.hdCapable !== true) {
+        toast('当前网络或设备条件不足，无法开启高清及以上档位', true);
+        return;
+      }
       S.quality = mode;
       saved.quality = mode;
       localStorage.setItem(STORE_KEY, JSON.stringify(saved));
       renderQuality();
       S.rtc?.sendControl({ type: 'quality', mode });
-      toast('画质已切换');
+      toast('已请求切换画质');
     };
   });
 

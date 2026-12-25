@@ -22,7 +22,9 @@ class RemoteSession {
     this.onFeedback = opts.onFeedback || (() => {});
     this.onDirective = opts.onDirective || (() => {});
     this.onControl = opts.onControl || (() => {});
+    this.onPcChange = opts.onPcChange || null;
     this.quality = opts.quality || null;
+    this.iceServersOverride = Array.isArray(opts.iceServers) ? opts.iceServers : null;
 
     this.pc = null;
     this.active = false;
@@ -42,6 +44,8 @@ class RemoteSession {
     this.lastHelloBeatAt = 0;
     this.lastHelloOfferAt = 0;
     this.negTimer = null;
+    this.discTimer = null;
+    this.reconnecting = false;
   }
 
   buildIceServers() {
@@ -85,8 +89,8 @@ class RemoteSession {
 
   setupPc() {
     const pc = new RTCPeerConnection({
-      iceServers: this.buildIceServers(),
-      iceCandidatePoolSize: 8,
+      iceServers: this.iceServersOverride !== null ? this.iceServersOverride : this.buildIceServers(),
+      iceCandidatePoolSize: this.iceServersOverride !== null ? 0 : 8,
       bundlePolicy: 'max-bundle',
       rtcpMuxPolicy: 'require',
     });
@@ -94,34 +98,44 @@ class RemoteSession {
     this.onState('connecting');
 
     pc.onicecandidate = ({ candidate }) => {
-      if (candidate && this.active) {
+      if (candidate && this.active && this.pc === pc) {
         this.post('ice', candidate.toJSON()).catch(() => {});
       }
     };
     pc.onconnectionstatechange = () => {
+      if (this.pc !== pc) return;
       const s = pc.connectionState;
-      if (s === 'connected') this.onState('connected');
-      else if (s === 'disconnected' || s === 'failed' || s === 'closed') {
+      if (this.discTimer) { clearTimeout(this.discTimer); this.discTimer = null; }
+      if (s === 'connected') {
+        this.onState('connected');
+      } else if (s === 'failed' || s === 'closed') {
         if (this.active) this.onState('failed', s);
+      } else if (s === 'disconnected') {
+        // 网络抖动常会短暂 disconnected 后自愈：给 3 秒观察窗口，避免误判为断线
+        this.discTimer = setTimeout(() => {
+          if (this.pc === pc && this.active && pc.connectionState !== 'connected') this.onState('failed', 'disconnected');
+        }, 3000);
       }
     };
     pc.oniceconnectionstatechange = () => {
+      if (this.pc !== pc) return;
       if (pc.iceConnectionState === 'failed' && this.active) {
         try { pc.restartIce(); } catch (_) {}
         this.lastOfferSentAt = 0; // 允许下一次 tick 立即补发新 offer 重新收集候选
       }
     };
     pc.ontrack = (ev) => {
+      if (this.pc !== pc) return;
       if (ev.streams && ev.streams[0]) this.onTrack(ev.streams[0]);
     };
-    pc.ondatachannel = (ev) => this.bindChannel(ev.channel);
+    pc.ondatachannel = (ev) => { if (this.pc === pc) this.bindChannel(ev.channel); };
     pc.onnegotiationneeded = async () => {
-      if (!this.active) return;
+      if (!this.active || this.pc !== pc) return;
       try {
         this.makingOffer = true;
         this.lastOfferSentAt = Date.now();
         await pc.setLocalDescription();
-        if (this.active && pc.localDescription) await this.post('offer', pc.localDescription);
+        if (this.active && this.pc === pc && pc.localDescription) await this.post('offer', pc.localDescription);
       } catch (e) {
         console.warn('[rtc] negotiation failed', e.message);
       } finally {
@@ -141,34 +155,46 @@ class RemoteSession {
         }
       }
     }
+    if (this.onPcChange) {
+      try { this.onPcChange(pc); } catch (_) {}
+    }
     return pc;
   }
 
   // 延迟极高或 ICE 失败时重建连接
   async reconnect(notifyPeer = true) {
-    if (!this.session || !this.active) return;
-    if (notifyPeer) {
-      try { await this.post('reconnect', { reason: 'high-latency' }); } catch (_) {}
+    if (!this.session || !this.active || this.reconnecting) return;
+    this.reconnecting = true;
+    try {
+      if (notifyPeer) {
+        try { await this.post('reconnect', { reason: 'high-latency' }); } catch (_) {}
+      }
+      this.sid = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+      this.peerSid = '';
+      this.pendingIce = [];
+      this.lastOfferSentAt = 0;
+      this.lastHelloBeatAt = 0;
+      this.lastHelloOfferAt = 0;
+      if (this.discTimer) { clearTimeout(this.discTimer); this.discTimer = null; }
+      const old = this.pc;
+      this.pc = null;
+      this.reliable = null;
+      this.unreliable = null;
+      this.makingOffer = false;
+      this.ignoreOffer = false;
+      this.isSettingRemoteAnswerPending = false;
+      if (old) { try { old.close(); } catch (_) {} }
+      await new Promise((r) => setTimeout(r, 250));
+      if (!this.active) return;
+      this.setupPc();
+      if (this.quality) {
+        const sender = this.pc.getSenders().find((s) => s.track && s.track.kind === 'video');
+        this.quality.attach(this.pc, sender || null, sender?.track || null);
+      }
+      await this.post('hello', { role: this.role, deviceName: this.config?.deviceName });
+    } finally {
+      this.reconnecting = false;
     }
-    this.sid = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
-    this.peerSid = '';
-    this.pendingIce = [];
-    this.lastOfferSentAt = 0;
-    if (this.pc) { try { this.pc.close(); } catch (_) {} }
-    this.pc = null;
-    this.reliable = null;
-    this.unreliable = null;
-    this.makingOffer = false;
-    this.ignoreOffer = false;
-    this.isSettingRemoteAnswerPending = false;
-    await new Promise((r) => setTimeout(r, 250));
-    if (!this.active) return;
-    this.setupPc();
-    if (this.quality) {
-      const sender = this.pc.getSenders().find((s) => s.track && s.track.kind === 'video');
-      this.quality.attach(this.pc, sender || null, sender?.track || null);
-    }
-    await this.post('hello', { role: this.role, deviceName: this.config?.deviceName });
   }
 
   applyCodecPreference() {
@@ -204,6 +230,7 @@ class RemoteSession {
     if (ch.label === 'move') this.unreliable = ch;
     else this.reliable = ch;
     ch.onmessage = (ev) => {
+      if (ch !== this.reliable && ch !== this.unreliable) return;
       let msg;
       try { msg = JSON.parse(ev.data); } catch (_) { return; }
       if (msg.kind === 'feedback') this.onFeedback(msg.data);
@@ -211,7 +238,10 @@ class RemoteSession {
       else if (msg.kind === 'control') this.onControl(msg.data);
       else this.onData(msg);
     };
-    ch.onopen = () => this.onState(this.pc?.connectionState === 'connected' ? 'connected' : 'channel-open');
+    ch.onopen = () => {
+      if (ch !== this.reliable && ch !== this.unreliable) return;
+      this.onState(this.pc?.connectionState === 'connected' ? 'connected' : 'channel-open');
+    };
   }
 
   async post(type, data) {
@@ -344,7 +374,7 @@ class RemoteSession {
           try { await pc.addIceCandidate(m.data); } catch (_) { /* 忽略已失效的旧候选 */ }
         }
       } else if (m.type === 'bye') {
-        this.onState('remote-bye');
+        this.onState('remote-bye', (m.data && typeof m.data === 'object') ? m.data : {});
       } else if (m.type === 'quality') {
         this.onDirective(m.data);
       } else if (m.type === 'reconnect') {
@@ -382,21 +412,37 @@ class RemoteSession {
 
   async stop() {
     if (!this.active) return;
-    // 先发 bye（限 1.5 秒，不阻塞本地关闭），再置 inactive 并中止信令长轮询
+    // 先发 bye（限 1.5 秒，不阻塞本地关闭），再释放本地资源
     const byePromise = this.post('bye', {}).catch(() => {});
     await Promise.race([byePromise, new Promise((r) => setTimeout(r, 1500))]);
+    this.dispose();
+  }
+
+  // 本地立即释放（不通知对端），用于多线路切换与会话收尾
+  dispose() {
     this.active = false;
-    clearInterval(this.negTimer);
-    this.negTimer = null;
+    if (this.negTimer) { clearInterval(this.negTimer); this.negTimer = null; }
+    if (this.discTimer) { clearTimeout(this.discTimer); this.discTimer = null; }
     this.pendingIce = [];
-    if (this.signalAbort) this.signalAbort.abort();
-    if (this.quality) this.quality.detach();
-    if (this.pc) {
-      try { this.pc.close(); } catch (_) {}
-      this.pc = null;
+    if (this.signalAbort) {
+      try { this.signalAbort.abort(); } catch (_) {}
+      this.signalAbort = null;
+    }
+    const pc = this.pc;
+    this.pc = null;
+    if (pc) {
+      pc.onicecandidate = null;
+      pc.onconnectionstatechange = null;
+      pc.oniceconnectionstatechange = null;
+      pc.ontrack = null;
+      pc.ondatachannel = null;
+      pc.onnegotiationneeded = null;
+      try { pc.close(); } catch (_) {}
     }
     this.reliable = null;
     this.unreliable = null;
+    this.makingOffer = false;
+    this.reconnecting = false;
   }
 }
 
