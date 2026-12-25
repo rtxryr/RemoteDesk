@@ -251,6 +251,10 @@ function createWindow() {
     },
   });
   win.once('ready-to-show', () => { win.show(); emitLayout(); });
+  // 兜底：若 ready-to-show 因异常未触发，4 秒后强制显示主窗口，避免进程在跑但无窗口
+  setTimeout(() => {
+    if (win && !win.isDestroyed() && !win.isVisible()) { win.show(); emitLayout(); }
+  }, 4000);
 
   // 禁止渲染层打开外链或绕过内置云端通道
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -344,7 +348,21 @@ function floatSnapToEdge() {
   emitFloatState();
 }
 
+// 单实例锁：重复双击只唤起已有主窗口，避免多开进程抢同一设备身份
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) app.quit();
+
 app.whenReady().then(() => {
+  if (!gotSingleInstanceLock) return;
+  app.on('second-instance', () => {
+    if (win && !win.isDestroyed()) {
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+    } else {
+      createWindow();
+    }
+  });
   loadConfig();
   downloader = new ResumableDownloader({
     cloudBase: CLOUD_BASE,
@@ -376,11 +394,6 @@ app.whenReady().then(() => {
     return publicConfig();
   });
   ipcMain.handle('rd:cloud:call', (_e, req) => cloudCall(req));
-  ipcMain.handle('rd:cloud:abort', (_e, reqId) => {
-    const ctl = cloudReqControllers.get(String(reqId || ''));
-    if (ctl) { try { ctl.abort(); } catch (_) {} cloudReqControllers.delete(String(reqId || '')); return true; }
-    return false;
-  });
   ipcMain.handle('rd:cloud:abort', (_e, reqId) => {
     const ctl = cloudReqControllers.get(String(reqId || ''));
     if (ctl) { try { ctl.abort(); } catch (_) {} cloudReqControllers.delete(String(reqId || '')); return true; }

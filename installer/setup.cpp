@@ -563,7 +563,7 @@ static void RegisterUninstallEntry(const std::wstring& dir) {
         RegSetValueExW(hKey, name, 0, REG_SZ, (const BYTE*)val.c_str(), (DWORD)((val.size() + 1) * sizeof(wchar_t)));
     };
     setSz(L"DisplayName", L"RemoteDesk");
-    setSz(L"DisplayVersion", L"0.0.4");
+    setSz(L"DisplayVersion", L"0.0.6");
     setSz(L"Publisher", L"RemoteDesk");
     setSz(L"DisplayIcon", dir + L"\\RemoteDesk.exe");
     setSz(L"InstallLocation", dir);
