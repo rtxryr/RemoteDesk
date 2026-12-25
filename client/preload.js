@@ -6,7 +6,6 @@ contextBridge.exposeInMainWorld('rd', {
   configSet: (patch) => ipcRenderer.invoke('rd:config:set', patch),
   cloudCall: (req) => ipcRenderer.invoke('rd:cloud:call', req),
   cloudAbort: (reqId) => ipcRenderer.invoke('rd:cloud:abort', reqId),
-  cloudAbort: (reqId) => ipcRenderer.invoke('rd:cloud:abort', reqId),
   info: () => ipcRenderer.invoke('rd:info'),
   display: () => ipcRenderer.invoke('rd:display'),
   sources: () => ipcRenderer.invoke('rd:sources'),
@@ -31,6 +30,34 @@ contextBridge.exposeInMainWorld('rd', {
   winFit: () => ipcRenderer.invoke('rd:win:fit'),
   winIsMaximized: () => ipcRenderer.invoke('rd:win:isMaximized'),
   displays: () => ipcRenderer.invoke('rd:displays'),
+  lanDiscover: (opts) => ipcRenderer.invoke('rd:lan:discover', opts || {}),
+  lanConnect: (opts) => ipcRenderer.invoke('rd:lan:connect', opts || {}),
+  lanSend: (linkId, obj) => ipcRenderer.invoke('rd:lan:send', linkId, obj),
+  lanPost: (linkId, obj) => ipcRenderer.send('rd:lan:post', linkId, obj),
+  lanDecide: (linkId, decision) => ipcRenderer.invoke('rd:lan:decide', linkId, decision),
+  lanClose: (linkId) => ipcRenderer.invoke('rd:lan:close', linkId),
+  lanInfo: () => ipcRenderer.invoke('rd:lan:info'),
+  lanActive: (v) => ipcRenderer.invoke('rd:lan:active', v),
+  onLanIncoming: (cb) => {
+    const fn = (_e, info) => cb(info);
+    ipcRenderer.on('rd:lan:incoming', fn);
+    return () => ipcRenderer.removeListener('rd:lan:incoming', fn);
+  },
+  onLanMessage: (cb) => {
+    const fn = (_e, evt) => cb(evt);
+    ipcRenderer.on('rd:lan:message', fn);
+    return () => ipcRenderer.removeListener('rd:lan:message', fn);
+  },
+  onLanFrame: (cb) => {
+    const fn = (_e, evt) => cb(evt);
+    ipcRenderer.on('rd:lan:frame', fn);
+    return () => ipcRenderer.removeListener('rd:lan:frame', fn);
+  },
+  onLanClosed: (cb) => {
+    const fn = (_e, evt) => cb(evt);
+    ipcRenderer.on('rd:lan:closed', fn);
+    return () => ipcRenderer.removeListener('rd:lan:closed', fn);
+  },
   floatingVisible: (v) => ipcRenderer.invoke('rd:floating:visible', v),
   downloadStatus: () => ipcRenderer.invoke('rd:download:status'),
   downloadStart: () => ipcRenderer.invoke('rd:download:start'),

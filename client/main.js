@@ -7,6 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { ResumableDownloader } = require('./downloader');
+const { LanHub } = require('./lanhub');
 
 const IS_SELFTEST = process.argv.includes('--selftest');
 // 内置云端匹配服务：仅主进程持有，界面不可查看、不可修改
@@ -16,6 +17,7 @@ const CLOUD_ALLOWED_PATHS = /^\/api\/(health|pair\/(create|verify|confirm|status
 const CONFIG_ALLOWED_KEYS = new Set([
   'deviceName', 'permanentPairs', 'qualityMode', 'codec',
   'autoAcceptPermanent', 'autoReconnect', 'latencyThreshold', 'floatingIcon',
+  'mode', 'smartRoute',
 ]);
 
 const DEFAULT_CONFIG = {
@@ -28,6 +30,8 @@ const DEFAULT_CONFIG = {
   autoReconnect: true,
   latencyThreshold: 600,
   floatingIcon: true,
+  mode: 'permanent',
+  smartRoute: true,
 };
 
 let config = { ...DEFAULT_CONFIG };
@@ -40,9 +44,43 @@ let floatWin = null;
 let floatNoticeTimer = null;
 let floatState = { controlled: false, collapsed: false, showNotice: false };
 let downloader = null;
+let lanHub = null;
+let lanHostActive = false;
+const lanDecisions = new Map();
+
+function physicalOf(d) {
+  const sf = Number(d.scaleFactor) || 1;
+  return {
+    x: Math.round(d.bounds.x * sf),
+    y: Math.round(d.bounds.y * sf),
+    width: Math.round(d.size.width * sf),
+    height: Math.round(d.size.height * sf),
+    scaleFactor: sf,
+  };
+}
+
+function finishLanDecision(linkId, decision) {
+  const pending = lanDecisions.get(linkId);
+  if (!pending) return false;
+  clearTimeout(pending.timer);
+  lanDecisions.delete(linkId);
+  pending.resolve(decision && typeof decision === 'object' ? decision : { accept: false, reason: 'rejected' });
+  return true;
+}
 
 function configFile() {
   return path.join(app.getPath('userData'), 'config.json');
+}
+
+function sanitizeConfig(c) {
+  if (c.mode !== 'permanent' && c.mode !== 'temporary') c.mode = 'permanent';
+  c.smartRoute = c.smartRoute !== false;
+  c.autoReconnect = c.autoReconnect !== false;
+  c.autoAcceptPermanent = c.autoAcceptPermanent !== false;
+  c.floatingIcon = c.floatingIcon !== false;
+  c.latencyThreshold = Math.min(8000, Math.max(60, Math.round(Number(c.latencyThreshold) || 600)));
+  if (!Array.isArray(c.permanentPairs)) c.permanentPairs = [];
+  return c;
 }
 
 function loadConfig() {
@@ -52,7 +90,8 @@ function loadConfig() {
       const saved = JSON.parse(fs.readFileSync(p, 'utf8')) || {};
       const clean = { ...DEFAULT_CONFIG };
       for (const k of CONFIG_ALLOWED_KEYS) if (saved[k] !== undefined) clean[k] = saved[k];
-      if (typeof saved.deviceId === 'string' && /^dev_[a-f0-9]{20}$/.test(saved.deviceId)) clean.deviceId = saved.deviceId;
+      sanitizeConfig(clean);
+      if (typeof saved.deviceId === 'string' && /^dev_[a-f0-9]{16,64}$/.test(saved.deviceId)) clean.deviceId = saved.deviceId;
       config = clean;
     } else {
       fs.mkdirSync(path.dirname(p), { recursive: true });
@@ -201,12 +240,17 @@ function startAgent() {
         if (frameBuf.length < 4 + len) break;
         const jpeg = frameBuf.subarray(4, 4 + len);
         if (win && !win.isDestroyed()) win.webContents.send('rd:frame', jpeg);
+        if (lanHub) lanHub.sendFrame(jpeg);
         frameBuf = frameBuf.subarray(4 + len);
       }
     });
     fdpipe.on('error', () => {});
   }
-  agent.on('exit', () => { agent = null; frameBuf = Buffer.alloc(0); });
+  agent.on('exit', (code) => {
+    const was = agent === child;
+    if (was) { agent = null; frameBuf = Buffer.alloc(0); }
+    if (was && win && !win.isDestroyed()) win.webContents.send('rd:agent:event', { type: 'agent_exit', code });
+  });
   return true;
 }
 
@@ -352,6 +396,9 @@ function floatSnapToEdge() {
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) app.quit();
 
+// 允许 WebRTC 暴露局域网主机候选地址：同网段设备可直接 P2P 直连，不依赖公网 STUN/TURN 或 mDNS 解析
+app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
+
 app.whenReady().then(() => {
   if (!gotSingleInstanceLock) return;
   app.on('second-instance', () => {
@@ -364,6 +411,30 @@ app.whenReady().then(() => {
     }
   });
   loadConfig();
+  lanHub = new LanHub({
+    getIdentity: () => ({ deviceId: config.deviceId, deviceName: config.deviceName }),
+    getActive: () => lanHostActive,
+    onIncoming: (info) => {
+      if (!win || win.isDestroyed() || !win.webContents) return Promise.resolve({ accept: false, reason: 'busy' });
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => { lanDecisions.delete(info.linkId); resolve({ accept: false, reason: 'timeout' }); }, 2500);
+        lanDecisions.set(info.linkId, { resolve, timer });
+        try {
+          win.webContents.send('rd:lan:incoming', info);
+        } catch (_) {
+          clearTimeout(timer);
+          lanDecisions.delete(info.linkId);
+          resolve({ accept: false, reason: 'error' });
+        }
+      });
+    },
+    onMessage: (evt) => { if (win && !win.isDestroyed()) win.webContents.send('rd:lan:message', evt); },
+    onFrame: (evt) => { if (win && !win.isDestroyed()) win.webContents.send('rd:lan:frame', evt); },
+    onClosed: (evt) => { if (win && !win.isDestroyed()) win.webContents.send('rd:lan:closed', evt); },
+  });
+  lanHub.start().then((info) => {
+    console.log('[lan] listening', JSON.stringify(info));
+  }).catch((e) => console.error('[lan] start failed', e.code || e.message));
   downloader = new ResumableDownloader({
     cloudBase: CLOUD_BASE,
     shareCode: CLOUD_SHARECODE,
@@ -389,7 +460,7 @@ app.whenReady().then(() => {
     for (const [k, v] of Object.entries(patch || {})) {
       if (CONFIG_ALLOWED_KEYS.has(k)) safe[k] = v;
     }
-    config = { ...config, ...safe };
+    config = sanitizeConfig({ ...config, ...safe });
     saveConfig();
     return publicConfig();
   });
@@ -413,8 +484,21 @@ app.whenReady().then(() => {
   }));
   ipcMain.handle('rd:display', () => {
     const d = screen.getPrimaryDisplay();
-    return { width: d.size.width, height: d.size.height, scaleFactor: d.scaleFactor, workArea: d.workArea, all: screen.getAllDisplays().map((x) => ({ id: x.id, size: x.size, bounds: x.bounds })) };
+    return { width: d.size.width, height: d.size.height, scaleFactor: d.scaleFactor, workArea: d.workArea, physical: physicalOf(d), all: screen.getAllDisplays().map((x) => ({ id: x.id, size: x.size, bounds: x.bounds, scaleFactor: x.scaleFactor, physical: physicalOf(x) })) };
   });
+  ipcMain.handle('rd:lan:discover', (_e, opts) => (lanHub ? lanHub.discover(opts || {}) : Promise.resolve([])));
+  ipcMain.handle('rd:lan:connect', (_e, opts) => (lanHub ? lanHub.connect(opts || {}) : Promise.resolve({ ok: false, error: '局域网服务未启动' })));
+  ipcMain.handle('rd:lan:send', (_e, linkId, obj) => (lanHub ? lanHub.send(String(linkId || ''), obj) : false));
+  // 高频单向发送（鼠标移动等）走 send，避免每帧 invoke 往返
+  ipcMain.on('rd:lan:post', (_e, linkId, obj) => { if (lanHub) lanHub.send(String(linkId || ''), obj); });
+  ipcMain.handle('rd:lan:decide', (_e, linkId, decision) => finishLanDecision(String(linkId || ''), decision));
+  ipcMain.handle('rd:lan:close', (_e, linkId) => {
+    const id = String(linkId || '');
+    finishLanDecision(id, { accept: false, reason: 'closed' });
+    return lanHub ? lanHub.closeLink(id) : false;
+  });
+  ipcMain.handle('rd:lan:info', () => (lanHub ? lanHub.info() : null));
+  ipcMain.handle('rd:lan:active', (_e, v) => { lanHostActive = Boolean(v); return true; });
   ipcMain.handle('rd:sources', async () => {
     const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
     return sources.map((s) => ({ id: s.id, name: s.name, display_id: s.display_id }));
@@ -447,6 +531,7 @@ app.whenReady().then(() => {
     bounds: d.bounds,
     size: d.size,
     scaleFactor: d.scaleFactor,
+    physical: physicalOf(d),
     primary: d.primary,
   })));
   ipcMain.handle('rd:floating:visible', (_e, v) => {
@@ -528,4 +613,8 @@ app.whenReady().then(() => {
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
-app.on('before-quit', () => stopAgent());
+app.on('before-quit', () => {
+  stopAgent();
+  for (const linkId of [...lanDecisions.keys()]) finishLanDecision(linkId, { accept: false, reason: 'closing' });
+  if (lanHub) { try { lanHub.stop(); } catch (_) {} lanHub = null; }
+});
