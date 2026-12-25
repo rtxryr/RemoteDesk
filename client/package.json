@@ -1,6 +1,6 @@
 {
   "name": "remote-desk",
-  "version": "0.0.7",
+  "version": "beta.0.0.7",
   "private": true,
   "description": "RemoteDesk 远程电脑控制 · P2P 直连 + 4 位邀请码配对",
   "main": "main.js",
