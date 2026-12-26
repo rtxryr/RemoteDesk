@@ -257,7 +257,8 @@ function onRtcState(st) {
     $('pairScreen').hidden = true;
     $('rail').hidden = false;
     $('onlineDot').style.background = 'var(--green)';
-    openPanel('action');
+    $('remoteVideo').play().catch(() => {});
+    openPanel(null);
     startPingLoop();
     S.rtc?.sendControl({ type: 'getDisplays' });
   } else if (st === 'failed') {
@@ -317,7 +318,11 @@ async function beginSession(conf) {
     role: 'controller',
     localStream: null,
     onState: onRtcState,
-    onTrack: (stream) => { $('remoteVideo').srcObject = stream; },
+    onTrack: (stream) => {
+      const rv = $('remoteVideo');
+      rv.srcObject = stream;
+      rv.play().catch(() => {});
+    },
     onControl: handleControl,
   });
   try {
