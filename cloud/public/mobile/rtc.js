@@ -126,6 +126,7 @@ class RemoteSession {
     };
     pc.ontrack = (ev) => {
       if (this.pc !== pc) return;
+      this.applyCodecPreference();
       if (ev.streams && ev.streams[0]) this.onTrack(ev.streams[0]);
     };
     pc.ondatachannel = (ev) => { if (this.pc === pc) this.bindChannel(ev.channel); };
@@ -199,18 +200,18 @@ class RemoteSession {
 
   applyCodecPreference() {
     try {
-      const transceivers = this.pc.getTransceivers().filter(t => !t.stopped && t.sender);
+      const transceivers = this.pc.getTransceivers().filter(t => !t.stopped);
       if (!transceivers.length || typeof transceivers[0].setCodecPreferences !== 'function') return;
       const codecs = RTCRtpSender.getCapabilities('video')?.codecs || [];
       const pref = (this.config?.codec || 'auto').toUpperCase();
-      const order = pref === 'auto' ? ['H264', 'VP9', 'VP8'] : [pref, 'H264', 'VP9', 'VP8'];
+      const order = pref === 'auto' ? ['VP8', 'VP9', 'H264'] : [pref, 'VP8', 'VP9', 'H264'];
       const isHighH264 = (c) => {
         if (!c.mimeType.toUpperCase().endsWith('/H264')) return false;
         const m = (c.sdpFmtpLine || '').match(/profile-level-id=([0-9a-fA-F]{6})/);
-        // 0x64/0x4D 为 High/Main profile（CABAC 压缩文字边缘更锐利），排除 0x42 Baseline 优先
         if (!m) return true;
         const p = parseInt(m[1].slice(0, 2), 16);
-        return p !== 0x42;
+        const lv = parseInt(m[1].slice(4, 6), 16);
+        return p !== 0x42 && lv >= 0x28;
       };
       const sorted = [];
       for (const name of order) {
@@ -360,6 +361,7 @@ class RemoteSession {
         } finally {
           this.isSettingRemoteAnswerPending = false;
         }
+        this.applyCodecPreference();
         if (desc.type === 'offer') {
           await pc.setLocalDescription();
           if (this.active && pc.localDescription) await this.post('answer', pc.localDescription);
