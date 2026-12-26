@@ -41,8 +41,24 @@ let forceClose = false;
 let selftestResultPath = null;
 let frameBuf = Buffer.alloc(0);
 let floatWin = null;
-let floatNoticeTimer = null;
-let floatState = { controlled: false, collapsed: false, showNotice: false };
+// 顶层圆形悬浮图标 + 连接设备面板尺寸（DIP）
+const FLOAT_ICON_SIZE = 68;
+const FLOAT_PANEL_W = 304;
+const FLOAT_PANEL_H = 160;
+const FLOAT_GAP = 12;
+const FLOAT_MARGIN = 10;
+const FLOAT_DOCK_VISIBLE = Math.round(FLOAT_ICON_SIZE / 3); // 贴边时只露出图标 1/3 宽度
+let floatState = {
+  controlled: false,
+  panelOpen: false,
+  docked: '',
+  side: 'left',
+  devices: [],
+  iconX: 0,
+  iconY: 0,
+  x: null,
+  y: null,
+};
 let downloader = null;
 let lanHub = null;
 let lanHostActive = false;
@@ -334,17 +350,106 @@ function emitFloatState() {
   if (floatWin && !floatWin.isDestroyed()) floatWin.webContents.send('rd:float:state', floatState);
 }
 
+function floatWorkArea(x, y) {
+  const px = Number.isFinite(x) ? x : (Number.isFinite(floatState.x) ? floatState.x : 0);
+  const py = Number.isFinite(y) ? y : (Number.isFinite(floatState.y) ? floatState.y : 0);
+  const d = screen.getDisplayNearestPoint({ x: Math.round(px + FLOAT_ICON_SIZE / 2), y: Math.round(py + FLOAT_ICON_SIZE / 2) });
+  return (d && d.workArea) || screen.getPrimaryDisplay().workArea;
+}
+
+function clampFloatPos(x, y, margin = FLOAT_MARGIN) {
+  const wa = floatWorkArea(x, y);
+  const m = Math.max(0, Math.min(margin, Math.floor((Math.min(wa.width, wa.height) - FLOAT_ICON_SIZE) / 2)));
+  return {
+    x: Math.round(Math.max(wa.x + m, Math.min(wa.x + wa.width - FLOAT_ICON_SIZE - m, x))),
+    y: Math.round(Math.max(wa.y + m, Math.min(wa.y + wa.height - FLOAT_ICON_SIZE - m, y))),
+  };
+}
+
+// 计算悬浮窗矩形：展开面板时保持圆形图标的屏幕位置不变，面板出现在空间较大的一侧
+function floatLayout() {
+  const ICON = FLOAT_ICON_SIZE;
+  const x = Number.isFinite(floatState.x) ? floatState.x : 0;
+  const y = Number.isFinite(floatState.y) ? floatState.y : 0;
+  const wa = floatWorkArea(x, y);
+  if (!floatState.panelOpen) {
+    if (floatState.docked === 'right') {
+      // 右侧贴边：窗口右移出屏幕，只露出窗口最左边 1/3 宽度
+      return { x: wa.x + wa.width - FLOAT_DOCK_VISIBLE, y, width: ICON, height: ICON, iconX: 0, iconY: 0, side: 'left' };
+    }
+    if (floatState.docked === 'left') {
+      // 左侧贴边：窗口左移出屏幕，只露出靠近屏幕内侧的 1/3 宽度
+      return { x: wa.x - (ICON - FLOAT_DOCK_VISIBLE), y, width: ICON, height: ICON, iconX: 0, iconY: 0, side: 'left' };
+    }
+    return { x, y, width: ICON, height: ICON, iconX: 0, iconY: 0, side: 'left' };
+  }
+  const W = FLOAT_PANEL_W + FLOAT_GAP + ICON;
+  const H = FLOAT_PANEL_H;
+  const side = (x + ICON / 2) > (wa.x + wa.width / 2) ? 'left' : 'right';
+  let winX = side === 'left' ? x + ICON - W : x;
+  let winY = Math.round(y + ICON / 2 - H / 2);
+  winX = Math.max(wa.x + FLOAT_MARGIN, Math.min(wa.x + wa.width - W - FLOAT_MARGIN, winX));
+  winY = Math.max(wa.y + FLOAT_MARGIN, Math.min(wa.y + wa.height - H - FLOAT_MARGIN, winY));
+  const iconX = Math.max(0, Math.min(W - ICON, x - winX));
+  const iconY = Math.max(0, Math.min(H - ICON, y - winY));
+  return { x: Math.round(winX), y: Math.round(winY), width: W, height: H, iconX: Math.round(iconX), iconY: Math.round(iconY), side };
+}
+
+function applyFloatBounds() {
+  if (!floatWin || floatWin.isDestroyed()) return;
+  if (!floatState.panelOpen && !floatState.docked) {
+    const p = clampFloatPos(Number.isFinite(floatState.x) ? floatState.x : 0, Number.isFinite(floatState.y) ? floatState.y : 0);
+    floatState.x = p.x;
+    floatState.y = p.y;
+  }
+  const l = floatLayout();
+  floatState.side = l.side;
+  floatState.iconX = l.iconX;
+  floatState.iconY = l.iconY;
+  floatWin.setBounds({ x: l.x, y: l.y, width: l.width, height: l.height });
+  emitFloatState();
+}
+
+function undockFloat() {
+  if (!floatState.docked) return false;
+  const wa = floatWorkArea();
+  if (floatState.docked === 'right') floatState.x = wa.x + wa.width - FLOAT_ICON_SIZE - FLOAT_MARGIN;
+  else if (floatState.docked === 'left') floatState.x = wa.x + FLOAT_MARGIN;
+  floatState.docked = '';
+  applyFloatBounds();
+  return true;
+}
+
+function setFloatPanel(open) {
+  if (!floatState.controlled || !floatWin || floatWin.isDestroyed()) return false;
+  const next = Boolean(open);
+  if (next && floatState.docked) floatState.docked = '';
+  if (floatState.panelOpen === next) return true;
+  floatState.panelOpen = next;
+  applyFloatBounds();
+  if (next) {
+    // 展开后取得焦点，点击其他窗口（blur）时自动收起面板
+    try { floatWin.show(); floatWin.focus(); } catch (_) {}
+  }
+  return true;
+}
+
 function createFloatingWindow() {
   if (IS_SELFTEST) return;
-  const wa = screen.getPrimaryDisplay().workArea;
+  if (!Number.isFinite(floatState.x) || !Number.isFinite(floatState.y)) {
+    const wa = screen.getPrimaryDisplay().workArea;
+    floatState.x = wa.x + wa.width - FLOAT_ICON_SIZE - 18;
+    floatState.y = wa.y + Math.round((wa.height - FLOAT_ICON_SIZE) * 0.38);
+  }
+  const p = clampFloatPos(floatState.x, floatState.y);
+  floatState.x = p.x;
+  floatState.y = p.y;
   floatWin = new BrowserWindow({
-    width: 68, height: 68,
-    x: wa.x + wa.width - 80,
-    y: wa.y + Math.round(wa.height * 0.34),
-    minWidth: 12, minHeight: 12,
+    width: FLOAT_ICON_SIZE, height: FLOAT_ICON_SIZE,
+    x: p.x, y: p.y,
     frame: false, transparent: true, alwaysOnTop: true,
     skipTaskbar: true, resizable: false, movable: false,
-    show: false,
+    hasShadow: false, show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -355,41 +460,13 @@ function createFloatingWindow() {
   floatWin.setAlwaysOnTop(true, 'screen-saver');
   floatWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   floatWin.once('ready-to-show', () => {
+    applyFloatBounds();
     if (floatState.controlled && config.floatingIcon !== false) floatWin.showInactive();
     else floatWin.hide();
-    emitFloatState();
   });
-  floatWin.loadFile(path.join(__dirname, 'renderer', 'floating.html'));
+  floatWin.on('blur', () => { if (floatState.panelOpen) setFloatPanel(false); });
   floatWin.on('closed', () => { floatWin = null; });
-}
-
-function floatSnapToEdge() {
-  if (!floatWin || floatWin.isDestroyed()) return;
-  const wa = screen.getPrimaryDisplay().workArea;
-  const b = floatWin.getBounds();
-  const cx = b.x + b.width / 2;
-  const cy = b.y + b.height / 2;
-  const distLeft = cx - wa.x;
-  const distRight = wa.x + wa.width - cx;
-  const distTop = cy - wa.y;
-  const distBottom = wa.y + wa.height - cy;
-  const min = Math.min(distLeft, distRight, distTop, distBottom);
-  if (min > 72) {
-    floatState.collapsed = false;
-    floatWin.setBounds({
-      x: Math.max(wa.x + 4, Math.min(b.x, wa.x + wa.width - b.width - 4)),
-      y: Math.max(wa.y + 4, Math.min(b.y, wa.y + wa.height - b.height - 4)),
-      width: 68, height: 68,
-    });
-  } else {
-    floatState.collapsed = true;
-    const peek = 14;
-    if (min === distLeft) floatWin.setBounds({ x: wa.x, y: b.y, width: peek, height: 68 });
-    else if (min === distRight) floatWin.setBounds({ x: wa.x + wa.width - peek, y: b.y, width: peek, height: 68 });
-    else if (min === distTop) floatWin.setBounds({ x: b.x, y: wa.y, width: 68, height: peek });
-    else floatWin.setBounds({ x: b.x, y: wa.y + wa.height - peek, width: 68, height: peek });
-  }
-  emitFloatState();
+  floatWin.loadFile(path.join(__dirname, 'renderer', 'floating.html'));
 }
 
 // 单实例锁：重复双击只唤起已有主窗口，避免多开进程抢同一设备身份
@@ -536,65 +613,102 @@ app.whenReady().then(() => {
   })));
   ipcMain.handle('rd:floating:visible', (_e, v) => {
     config.floatingIcon = Boolean(v);
-    if (v && floatState.controlled) {
+    if (floatState.controlled && config.floatingIcon) {
       if (!floatWin || floatWin.isDestroyed()) createFloatingWindow();
-      else if (!floatWin.isVisible()) floatWin.showInactive();
+      else {
+        if (!floatWin.isVisible()) floatWin.showInactive();
+        applyFloatBounds();
+      }
     } else if (floatWin && !floatWin.isDestroyed()) {
+      floatState.panelOpen = false;
+      floatState.docked = '';
       floatWin.hide();
+      applyFloatBounds();
     }
     return true;
   });
-  ipcMain.handle('rd:setControlled', (_e, v) => {
-    floatState.controlled = Boolean(v);
+  ipcMain.handle('rd:setControlled', (_e, v, info) => {
+    const controlled = Boolean(v);
+    floatState.controlled = controlled;
+    if (controlled) {
+      const name = info && typeof info.deviceName === 'string' ? info.deviceName.trim().slice(0, 64) : '';
+      const peerId = info && typeof info.peerDeviceId === 'string' ? info.peerDeviceId.slice(0, 80) : '';
+      if (name || peerId) floatState.devices = [{ name: name || '未知设备', peerDeviceId: peerId }];
+      else if (!floatState.devices.length) floatState.devices = [{ name: '未知设备', peerDeviceId: '' }];
+    } else {
+      floatState.devices = [];
+      floatState.panelOpen = false;
+      floatState.docked = '';
+    }
     // 悬浮图标仅在「本机正在被远程控制」时显示，空闲/未远控一律隐藏
-    if (floatState.controlled && config.floatingIcon !== false) {
+    if (controlled && config.floatingIcon !== false) {
       if (!floatWin || floatWin.isDestroyed()) createFloatingWindow();
-      else if (!floatWin.isVisible()) floatWin.showInactive();
+      else {
+        if (!floatWin.isVisible()) floatWin.showInactive();
+        applyFloatBounds();
+      }
     } else if (floatWin && !floatWin.isDestroyed()) {
       floatWin.hide();
+      applyFloatBounds();
     }
-    floatState.showNotice = false;
-    clearTimeout(floatNoticeTimer);
-    emitFloatState();
     return true;
   });
 
   ipcMain.handle('rd:float:dragStart', () => {
-    floatState.showNotice = false;
-    clearTimeout(floatNoticeTimer);
-    emitFloatState();
+    if (floatState.panelOpen) setFloatPanel(false);
+    if (floatState.docked && floatWin && !floatWin.isDestroyed()) {
+      // 从贴边隐藏状态开始拖动：先恢复完整图标并贴齐屏幕边缘，避免窗口跳离鼠标捕获范围
+      const wa = floatWorkArea();
+      const side = floatState.docked;
+      floatState.docked = '';
+      floatState.x = side === 'right' ? wa.x + wa.width - FLOAT_ICON_SIZE : wa.x;
+      floatState.y = Math.max(wa.y, Math.min(wa.y + wa.height - FLOAT_ICON_SIZE, Number(floatState.y) || wa.y));
+      floatState.iconX = 0;
+      floatState.iconY = 0;
+      floatWin.setBounds({ x: floatState.x, y: floatState.y, width: FLOAT_ICON_SIZE, height: FLOAT_ICON_SIZE });
+      emitFloatState();
+    }
     return true;
   });
   ipcMain.handle('rd:float:drag', (_e, dx, dy) => {
-    if (!floatWin || floatWin.isDestroyed()) return false;
-    const wa = screen.getPrimaryDisplay().workArea;
-    const b = floatWin.getBounds();
-    floatWin.setBounds({
-      x: Math.max(wa.x, Math.min(b.x + Math.round(dx), wa.x + wa.width - b.width)),
-      y: Math.max(wa.y, Math.min(b.y + Math.round(dy), wa.y + wa.height - b.height)),
-      width: b.width, height: b.height,
-    });
+    if (!floatWin || floatWin.isDestroyed() || floatState.panelOpen) return false;
+    const p = clampFloatPos((Number(floatState.x) || 0) + Number(dx || 0), (Number(floatState.y) || 0) + Number(dy || 0), 0);
+    floatState.x = p.x;
+    floatState.y = p.y;
+    floatWin.setBounds({ x: p.x, y: p.y, width: FLOAT_ICON_SIZE, height: FLOAT_ICON_SIZE });
     return true;
   });
-  ipcMain.handle('rd:float:dragEnd', () => { floatSnapToEdge(); return true; });
-  ipcMain.handle('rd:float:expand', () => {
-    if (!floatWin || floatWin.isDestroyed()) return false;
-    const wa = screen.getPrimaryDisplay().workArea;
-    const b = floatWin.getBounds();
-    floatState.collapsed = false;
-    floatWin.setBounds({
-      x: Math.max(wa.x + 4, Math.min(b.x, wa.x + wa.width - 72)),
-      y: Math.max(wa.y + 4, Math.min(b.y, wa.y + wa.height - 72)),
-      width: 68, height: 68,
-    });
-    emitFloatState();
+  ipcMain.handle('rd:float:dragEnd', () => {
+    if (!floatWin || floatWin.isDestroyed() || floatState.panelOpen) return true;
+    const wa = floatWorkArea();
+    const ICON = FLOAT_ICON_SIZE;
+    const SNAP = Math.round(ICON * 0.55);
+    const x = Number(floatState.x) || 0;
+    if (x <= wa.x + SNAP) {
+      floatState.docked = 'left';
+      floatState.x = wa.x + FLOAT_MARGIN;
+    } else if (x + ICON >= wa.x + wa.width - SNAP) {
+      floatState.docked = 'right';
+      floatState.x = wa.x + wa.width - ICON - FLOAT_MARGIN;
+    } else {
+      floatState.docked = '';
+      const p = clampFloatPos(x, Number(floatState.y) || 0, FLOAT_MARGIN);
+      floatState.x = p.x;
+      floatState.y = p.y;
+    }
+    applyFloatBounds();
     return true;
   });
   ipcMain.handle('rd:float:click', () => {
-    floatState.showNotice = false;
-    clearTimeout(floatNoticeTimer);
-    emitFloatState();
-    if (win && !win.isDestroyed()) { win.show(); win.focus(); }
+    if (!floatState.controlled) return false;
+    // 贴边隐藏时点击：取消贴边隐藏并恢复完整圆形图标
+    if (floatState.docked) return undockFloat() || true;
+    return setFloatPanel(!floatState.panelOpen);
+  });
+  ipcMain.handle('rd:float:panel', (_e, open) => setFloatPanel(Boolean(open)));
+  ipcMain.handle('rd:float:disconnect', () => {
+    if (!floatState.controlled) return false;
+    if (win && !win.isDestroyed()) win.webContents.send('rd:float:disconnect', { devices: floatState.devices });
     return true;
   });
 
@@ -617,4 +731,6 @@ app.on('before-quit', () => {
   stopAgent();
   for (const linkId of [...lanDecisions.keys()]) finishLanDecision(linkId, { accept: false, reason: 'closing' });
   if (lanHub) { try { lanHub.stop(); } catch (_) {} lanHub = null; }
+  if (floatWin && !floatWin.isDestroyed()) { try { floatWin.destroy(); } catch (_) {} }
+  floatWin = null;
 });
