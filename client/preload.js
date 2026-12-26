@@ -68,12 +68,18 @@ contextBridge.exposeInMainWorld('rd', {
     ipcRenderer.on('rd:download:status', fn);
     return () => ipcRenderer.removeListener('rd:download:status', fn);
   },
-  setControlled: (v) => ipcRenderer.invoke('rd:setControlled', v),
+  setControlled: (v, info) => ipcRenderer.invoke('rd:setControlled', v, info || {}),
   floatDragStart: () => ipcRenderer.invoke('rd:float:dragStart'),
   floatDrag: (dx, dy) => ipcRenderer.invoke('rd:float:drag', dx, dy),
   floatDragEnd: () => ipcRenderer.invoke('rd:float:dragEnd'),
   floatClick: () => ipcRenderer.invoke('rd:float:click'),
-  floatExpand: () => ipcRenderer.invoke('rd:float:expand'),
+  floatPanel: (open) => ipcRenderer.invoke('rd:float:panel', Boolean(open)),
+  floatDisconnect: () => ipcRenderer.invoke('rd:float:disconnect'),
+  onFloatDisconnect: (cb) => {
+    const fn = (_e, info) => cb(info);
+    ipcRenderer.on('rd:float:disconnect', fn);
+    return () => ipcRenderer.removeListener('rd:float:disconnect', fn);
+  },
   onFloatState: (cb) => {
     const fn = (_e, st) => cb(st);
     ipcRenderer.on('rd:float:state', fn);
