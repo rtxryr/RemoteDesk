@@ -76,7 +76,7 @@ APP_HOME_HTML = (
       '<header class="m-appbar">'
         f'<img class="m-app-icon" src="data:image/png;base64,{ICON_B64}" alt="RemoteDesk">'
         '<div class="m-app-titles"><div class="m-app-name">RemoteDesk</div><div class="m-app-tag">远程桌面控制</div></div>'
-        '<span class="m-ver-pill" id="mCurrentVer">v0.0.2</span>'
+        '<span class="m-ver-pill" id="mCurrentVer">beta.0.0.7</span>'
       '</header>'
 
       '<div class="m-card m-connect-card">'
@@ -97,7 +97,7 @@ APP_HOME_HTML = (
       '<div class="m-card m-plat-card">'
         '<div class="m-card-head"><span class="m-card-h">版本与更新</span><button type="button" class="m-ghost-btn" id="mCheckUpdate">检查更新</button></div>'
         '<div class="m-info-rows">'
-          '<div class="m-info-row"><span>当前 App 版本</span><b id="mCurAppVer">v0.0.2</b></div>'
+          '<div class="m-info-row"><span>当前 App 版本</span><b id="mCurAppVer">beta.0.0.7</b></div>'
           '<div class="m-info-row"><span>安卓最新版 · SoftHub</span><b id="mApkLatestVer">读取中…</b><small id="mApkLatestSize"></small></div>'
           '<div class="m-info-row"><span>Windows 版 · SoftHub</span><b id="mWinLatestVer">读取中…</b><small id="mWinLatestSize"></small></div>'
         '</div>'
@@ -839,20 +839,23 @@ if (window.__rdMode === 'mobile') {{
   // 独立 App 版本与更新：从 SoftHub 平台 API 拉取安卓与 Windows 最新版本展示在主界面
   {{
     const IS_APK_APP = window.__rdIsApk && !!window.Android;
-    let curVer = '0.0.2';
+    let curVer = 'beta.0.0.7';
     if (IS_APK_APP) {{
-      try {{ if (typeof window.Android.getAppVersion === 'function') curVer = window.Android.getAppVersion() || '0.0.2'; }} catch (_) {{}}
+      try {{ if (typeof window.Android.getAppVersion === 'function') curVer = window.Android.getAppVersion() || 'beta.0.0.7'; }} catch (_) {{}}
     }}
+    const fmtCurVer = (v) => /^beta([.\\-]|$)/i.test(String(v || '')) ? String(v) : ('v' + v);
     const curAppEl = document.getElementById('mCurAppVer');
-    if (curAppEl) curAppEl.textContent = IS_APK_APP ? ('v' + curVer) : '网页实时版';
+    if (curAppEl) curAppEl.textContent = IS_APK_APP ? fmtCurVer(curVer) : '网页实时版';
     const topPill = document.getElementById('mCurrentVer');
-    if (topPill) topPill.textContent = IS_APK_APP ? ('v' + curVer) : '网页版';
+    if (topPill) topPill.textContent = IS_APK_APP ? fmtCurVer(curVer) : '网页版';
     let latestUrl = '';
     let checking = false;
 
+    // 版本号可能带 beta./v 前缀（如 beta.0.0.7），比较前只保留数字段
+    const verNums = (v) => String(v || '0').replace(/^[^0-9]*/, '').split('.').map(n => parseInt(n, 10) || 0);
     const cmpVer = (a, b) => {{
-      const pa = String(a || '0').split('.').map(n => parseInt(n, 10) || 0);
-      const pb = String(b || '0').split('.').map(n => parseInt(n, 10) || 0);
+      const pa = verNums(a);
+      const pb = verNums(b);
       for (let i = 0; i < Math.max(pa.length, pb.length); i++) {{
         const x = pa[i] || 0, y = pb[i] || 0;
         if (x !== y) return x > y ? 1 : -1;
@@ -891,12 +894,12 @@ if (window.__rdMode === 'mobile') {{
             if (manual || !window.__rdAutoUpdShown) {{
               window.__rdAutoUpdShown = true;
               document.getElementById('apkUpdTitle').textContent = '发现新版本 v' + ja.version;
-              document.getElementById('apkUpdDesc').textContent = '当前版本 v' + curVer + ' · 安装包约 ' + fmtSize(ja.size) + '。点击「立即更新」将自动下载安装包并按系统提示覆盖安装。';
+              document.getElementById('apkUpdDesc').textContent = '当前版本 ' + fmtCurVer(curVer) + ' · 安装包约 ' + fmtSize(ja.size) + '。点击「立即更新」将自动下载安装包并按系统提示覆盖安装。';
               document.getElementById('apkUpdateModal').hidden = false;
             }}
           }} else {{
             if (st) st.textContent = '已同步平台最新版本信息' + (IS_APK_APP ? ' · 当前已是最新' : '');
-            if (manual) toast(IS_APK_APP ? ('当前已是最新版本 (v' + curVer + ')') : '平台安卓最新版 v' + (ja.version || curVer));
+            if (manual) toast(IS_APK_APP ? ('当前已是最新版本 (' + fmtCurVer(curVer) + ')') : '平台安卓最新版 v' + (ja.version || curVer));
           }}
         }} else {{
           document.getElementById('mApkLatestVer').textContent = '暂未上架';
