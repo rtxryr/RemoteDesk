@@ -11,7 +11,7 @@ const { LanHub } = require('./lanhub');
 
 const IS_SELFTEST = process.argv.includes('--selftest');
 // 内置云端匹配服务：仅主进程持有，界面不可查看、不可修改
-const CLOUD_BASE = Object.freeze({ value: 'https://softhub-rj.app.workbuddy.host' }).value;
+const CLOUD_BASE = Object.freeze({ value: process.env.RD_CLOUD_BASE || 'https://softhub-rj.app.workbuddy.host' }).value;
 const CLOUD_SHARECODE = Object.freeze({ value: 'EVBZ4EXBZK' }).value;
 const CLOUD_ALLOWED_PATHS = /^\/api\/(health|pair\/(create|verify|confirm|status|quick|list|release)|signal)$/;
 const CONFIG_ALLOWED_KEYS = new Set([
@@ -460,6 +460,7 @@ function createFloatingWindow() {
   floatWin.setAlwaysOnTop(true, 'screen-saver');
   floatWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   floatWin.once('ready-to-show', () => {
+    try { floatWin.setContentProtection(Boolean(floatState.controlled)); } catch (_) {}
     applyFloatBounds();
     if (floatState.controlled && config.floatingIcon !== false) floatWin.showInactive();
     else floatWin.hide();
@@ -525,6 +526,21 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => {
     if (permission === 'media' || permission === 'display-capture' || permission === 'desktop-capture') cb(true);
     else cb(false);
+  });
+
+  let preferredCaptureDisplayId = '';
+  ipcMain.handle('rd:capture:preferDisplay', (_e, displayId) => {
+    preferredCaptureDisplayId = String(displayId || '');
+    return true;
+  });
+  session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
+    try {
+      const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
+      const chosen = sources.find((s) => preferredCaptureDisplayId && String(s.display_id) === preferredCaptureDisplayId)
+        || sources.find((s) => String(s.display_id) === String(screen.getPrimaryDisplay().id))
+        || sources[0];
+      callback(chosen ? { video: chosen, audio: false } : null);
+    } catch (_) { callback(null); }
   });
 
   screen.on('display-metrics-changed', fitToScreen);
@@ -601,6 +617,19 @@ app.whenReady().then(() => {
   ipcMain.handle('rd:win:close', () => { if (win && !win.isDestroyed()) win.close(); return true; });
   ipcMain.handle('rd:win:isMaximized', () => Boolean(win?.isMaximized()));
   ipcMain.handle('rd:win:fit', () => { fitToScreen(); return true; });
+  ipcMain.handle('rd:capture:protect', (_e, on) => {
+    const v = Boolean(on);
+    try { if (win && !win.isDestroyed()) win.setContentProtection(v); } catch (_) {}
+    try { if (floatWin && !floatWin.isDestroyed()) floatWin.setContentProtection(v); } catch (_) {}
+    return true;
+  });
+  ipcMain.on('rd:lan:sendFrame', (_e, bytes) => {
+    if (!lanHub || !bytes) return;
+    try {
+      const buf = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer || bytes, bytes.byteOffset || 0, bytes.byteLength);
+      lanHub.sendFrame(buf);
+    } catch (_) {}
+  });
   ipcMain.handle('rd:displays', () => screen.getAllDisplays().map((d, i) => ({
     index: i,
     id: d.id,
@@ -651,6 +680,8 @@ app.whenReady().then(() => {
       floatWin.hide();
       applyFloatBounds();
     }
+    try { if (win && !win.isDestroyed()) win.setContentProtection(controlled); } catch (_) {}
+    try { if (floatWin && !floatWin.isDestroyed()) floatWin.setContentProtection(controlled); } catch (_) {}
     return true;
   });
 
