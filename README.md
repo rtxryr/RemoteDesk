@@ -147,20 +147,20 @@ python android/build-apk.py
 
 补充说明：
 
-- 路径与环境变量：默认工具路径可通过环境变量 `RD_JDK_BIN`、`RD_BUILD_TOOLS`、`RD_ANDROID_JAR` 覆盖；由于 Windows 版 `aapt2` 不支持中文/非 ASCII 路径，中间编译在纯英文暂存目录（默认 `E:\rd-apk-build`，可用 `RD_STAGE_DIR` 覆盖）进行，最终 APK 输出到 `android/out/RemoteDesk-0.0.4.apk`（当前 `versionCode=4`、`versionName="0.0.4"`）。
+- 路径与环境变量：默认工具路径可通过环境变量 `RD_JDK_BIN`、`RD_BUILD_TOOLS`、`RD_ANDROID_JAR` 覆盖；由于 Windows 版 `aapt2` 不支持中文/非 ASCII 路径，中间编译在纯英文暂存目录（默认 `E:\rd-apk-build`，可用 `RD_STAGE_DIR` 覆盖）进行，最终 APK 输出到 `android/out/RemoteDesk-beta.0.0.7.apk`（当前 `versionCode=7`、`versionName="beta.0.0.7"`）。
 - 生成 APK 内嵌网页时，先运行 `python build-web-page.py` 生成 `dist/rd-web.html`，再复制为 `android/assets/index.html` 后执行 `build-apk.py`。
 - **签名密钥说明**：`android/keystore`（含 `.jks` 私钥）已被 `.gitignore` 排除，**仓库不包含私钥**。当本地不存在 `android/keystore/remotedesk.jks` 时，`build-apk.py` 会自动调用 JDK 自带的 `keytool` 生成一个 RSA 2048 自签名证书（默认别名与密码为脚本内的开发常量，正式分发请务必修改或替换为自己的签名密钥配置）。
 
 ## Release 下载与安装提示
 
 - **Windows 安装器（推荐）**：下载 Release 中的 `RemoteDesk-SETUP.exe` 运行即可自动下载并安装最新版（或从 SoftHub 商店页一键安装）。首次运行若出现蓝色「Windows 已保护你的电脑」（SmartScreen）提示，点击「查看详情」→「仍要运行」即可。
-- **Windows 便携版**：下载 Release 中的 `RemoteDesk-beta.0.0.7.zip`（beta.0.0.7），完整解压后运行 `RemoteDesk.exe`。本版已内置原生代理 `rd_agent.exe`（无需安装 Python）与 `Uninstall.exe`（卸载程序）。首次使用局域网直连时如遇 Windows 防火墙弹窗，请允许「专用网络」访问（TCP 45817、UDP 45818）。
-- **Android APK**：下载 `RemoteDesk-0.0.4.apk`，支持 **Android 10（API 29）及以上**。**更新时请直接覆盖安装（不要先卸载旧 APK）**，同一 keystore 签名可平滑覆盖并保留本机 `deviceId` 与永久配对列表；卸载重装会导致 WebView `localStorage` 清空、重新生成 `deviceId`，旧永久配对记录会失效需重新配对。
+- **Windows 便携版**：下载 Release 中的 `RemoteDesk-beta.0.0.7.zip`（beta.0.0.7），完整解压后运行 `RemoteDesk.exe`。本版已内置原生代理 `rd_agent.exe`（无需安装 Python）与 `Uninstall.exe`（卸载程序）。首次使用局域网直连（Windows↔Windows）时如遇 Windows 防火墙弹窗，请允许「专用网络 / 公用网络」访问（TCP 45817–45826、UDP 45818）；手机网页 / Android APK 远控走云端信令 + WebRTC（动态 UDP 端口），同局域网想直连时请在电脑端防火墙按程序放行 `RemoteDesk.exe`（入站+出站、专用+公用）。
+- **Android APK**：下载 `RemoteDesk-beta.0.0.7.apk`（`versionCode=7`、`versionName=beta.0.0.7`），支持 **Android 10（API 29）及以上**。**更新时请直接覆盖安装（不要先卸载旧 APK）**，同一 keystore 签名可平滑覆盖并保留本机 `deviceId` 与永久配对列表；卸载重装会导致 WebView `localStorage` 清空、重新生成 `deviceId`，旧永久配对记录会失效需重新配对。本版 APK 已由最新手机端源码重新生成内嵌页面，包含画质门控（条件不足时高清及以上档位不可选）与手机端修复；Android 端为云端信令 + WebRTC 单连接架构，**不含** Windows↔Windows 的 `lanhub` 局域网发现/直连通道。
 - 卸载：打开软件安装目录（如 `D:\RemoteDesk`），双击 `Uninstall.exe` 并在确认弹窗点「是」即可完整卸载（不影响安装器 `RemoteDesk SETUP.exe`）；也可在 Windows「设置 → 应用」中找到 RemoteDesk 卸载。
 
 ## 安卓端如何进入远程桌面
 
-1. **电脑端准备**：在电脑上安装并打开 RemoteDesk（推荐用最新 `RemoteDesk-SETUP.exe` 安装 v0.0.6+），保持窗口打开、不要退出或睡眠。
+1. **电脑端准备**：在电脑上安装并打开 RemoteDesk（推荐用最新 `RemoteDesk-SETUP.exe` 安装 beta.0.0.7+），保持窗口打开、不要退出或睡眠。
 2. **首次配对**：电脑端选「永久配对」并生成 4 位邀请码；手机 App 在「快速连接」输入框输入这 4 位码点「连接电脑」，配对成功后即自动建立 P2P 直连并切入画面。
 3. **后续一键直连**：配对记录会出现在手机 App「永久配对设备」列表，副标题为「永久配对 · 点击一键直连」。**点一下设备卡片主体区域，然后稍等即可，不要连续点**（右侧 `×` 是删除本机记录，别点错）。点击后顶部会出现蓝色「正在连接…」提示条，连接成功自动切入远程桌面画面；若 20 秒内未连通，会弹出超时原因提示。
 
@@ -183,6 +183,6 @@ python android/build-apk.py
 
 ## 更新记录
 
-- **beta.0.0.7**：新增多线路联机与无感切换（云端主线路 + 云端备用线路 + 局域网直连 TCP / WebRTC，后台探测延迟、预热画面并自动切换最低延迟线路，任意时刻至少保留 2 条连接、断线立即接管）；画质门控（高清及以上档位需实测条件达标，自动模式在未达标或未评估时回落流畅）；修复高 DPI/多屏坐标错位、画面黑边点击偏移、手机端延迟显示恒为约 1ms、双指缩放无效、重复 DOM id、模式选择未持久化、多项设置不生效、云端信令串扰与 `sid` 丢失、画质定时器叠加、手机端重连风暴、永久监听竞态、采集组件崩溃后画面冻结、失焦按键/鼠标粘滞等问题；更新 `cloud/server.js`（v1.1.0，保留 `sid`）；许可证升级至 **MITNC-1.1**（MIT + No Capture License，`LicenseRef-MITNC-1.1`，由按名称排除改为按行为排除；v0.0.6 及更早版本仍按 MITNC-1.0），打包脚本同步携带项目 `LICENSE` 并更新 exe 版权字段。
+- **beta.0.0.7**：新增多线路联机与无感切换（云端主线路 + 云端备用线路 + 局域网直连 TCP / WebRTC，后台探测延迟、预热画面并自动切换最低延迟线路，任意时刻至少保留 2 条连接、断线立即接管）；画质门控（高清及以上档位需实测条件达标，自动模式在未达标或未评估时回落流畅）；修复高 DPI/多屏坐标错位、画面黑边点击偏移、手机端延迟显示恒为约 1ms、双指缩放无效、重复 DOM id、模式选择未持久化、多项设置不生效、云端信令串扰与 `sid` 丢失、画质定时器叠加、手机端重连风暴、永久监听竞态、采集组件崩溃后画面冻结、失焦按键/鼠标粘滞等问题；更新 `cloud/server.js`（v1.1.0，保留 `sid`）；许可证升级至 **MITNC-1.1**（MIT + No Capture License，`LicenseRef-MITNC-1.1`，由按名称排除改为按行为排除；v0.0.6 及更早版本仍按 MITNC-1.0），打包脚本同步携带项目 `LICENSE` 并更新 exe 版权字段；安卓端同步更新至 **beta.0.0.7**（`versionCode=7`，内嵌页面由最新手机端源码重新生成，补齐画质门控与手机端修复，版本号显示/比较兼容 `beta.` 前缀）。
 - **v0.0.6**：紧急修复双击后进程在跑但主窗口不显示的问题（`main.js` 重复注册 `rd:cloud:abort` handler 抛异常导致 `createWindow()` 未执行）；新增单实例锁（重复双击只唤起已有窗口）与 4 秒窗口兜底显示。
 - **v0.0.5**：信令会话隔离、ICE 候选排队补发、offer 自动补发、主进程真实中断长轮询、公共 TURN 兜底；悬浮状态圆标仅在远程受控时显示，根目录附 `Uninstall.exe`。
