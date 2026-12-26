@@ -9,12 +9,12 @@ RemoteDesk 是一款轻量级远程电脑控制软件，通过 **4 位邀请码�
 - **4 位邀请码配对**：云端配对与信令服务（`cloud/server.js`）负责分配邀请码和转发 WebRTC 信令，连接建立后走 P2P 直连。
 - **WebRTC P2P 直连**：低延迟画面传输与键鼠事件回传。
 - **Windows 客户端双形态**：支持免安装便携压缩包（解压即用）与 WebView2 自绘安装器（`RemoteDesk SETUP.exe`），均嵌入专属 RemoteDesk 图标。
-- **内置原生采集代理（免 Python）**：`client/rd_agent.exe`（C++ / Win32 GDI + WIC JPEG，`/MT` 静态链接 CRT，仅依赖系统 DLL）直接随客户端分发，无需目标机器安装 Python 或 Pillow；找不到该 exe 时才回退 `win32_agent.py`。
+- **内置原生采集代理（免 Python）**：`client/rd_agent.exe`（C++ / Win32 GDI + WIC JPEG，仅依赖系统 DLL）直接随客户端分发，无需目标机器安装 Python 或 Pillow；找不到该 exe 时才回退 `win32_agent.py`。位图拷贝使用 `SRCCOPY`（不使用 `CAPTUREBLT`），避免远程控制时本机鼠标指针一直闪烁。
 - **五档画质调节**：内置多档画质/码率档位与自适应调节（`client/renderer/quality.js`）；高清及以上档位（高清/超清/原画）需在连接后由被控端实测物理分辨率、帧率、延迟与丢包达标才解锁，未达标或尚未评估时自动模式统一按流畅预设运行。
 - **多线路联机与无感切换**：桌面端支持云端主线路、云端备用线路（`CloudMux` 同一配对邮箱按 `type` 前缀复用）、局域网直连 TCP（45817）与局域网 WebRTC（UDP 45818 广播发现），后台持续探测各线路延迟并预热画面，自动切换到最低延迟线路；任意时刻至少保留 2 条同时在线连接，当前线路中断时由备用线路立即接管。
 - **独立 Android App 界面与平台 API**：APK 内嵌独立重做的原生风 App 首页（非官网网页），通过 SoftHub `/api/rd/android/latest` 与 `/api/rd/software/latest` 拉取版本与包大小并检查更新；外部链接一律交给系统浏览器打开，不在 App 内变成官网。
-- **高成功率 P2P 信令**：每次会话唯一 `sid` 隔离防串话，ICE 候选乱序缓存，offer 丢失自动补发，断开发送 `bye`，主进程长轮询支持 `AbortSignal` 实时取消杜绝孤儿请求偷吃信令，并内置公共 TURN 中继兜底。
-- **纯净桌面悬浮**：状态悬浮图标仅在「本机被控中」显示，未远控与启动时桌面不出现任何悬浮块或提示气泡。
+- **高成功率 P2P 信令**：每次会话唯一 `sid` 隔离防串话，ICE 候选乱序缓存，offer 丢失自动补发，断开发送 `bye`，主进程长轮询支持 `AbortSignal` 实时取消杜绝孤儿请求偷吃信令，并内置公共 TURN 中继兜底。WebRTC 的 `offer`/`answer`/`candidate` 在进入 Electron IPC 前统一规整为纯对象（避免渲染层平台对象跨 IPC 克隆成空对象导致 SDP 丢失、安卓/手机端连不上）；旧版手机端只发 `ping` 不回 `pong` 时，收到对端任意消息也视为线路存活。
+- **圆形悬浮图标与设备面板**：仅在本机被控中显示圆形软件图标（屏幕最顶层、可拖动，未远控与启动时桌面不出现任何悬浮块或提示气泡）。点击图标展开「已连接设备」面板，设备名右侧可「断开连接」；点右上角 ×、点面板外任意空白处或再点圆形图标均可隐藏面板。图标拖到屏幕左/右边缘会贴边隐藏，只显示图标最左侧 1/3 宽度，点击后停止贴边并恢复完整图标。
 - **永久配对一键直连**：服务端兼容按 `pairId` 或 `peerDeviceId` 匹配永久配对记录，并将配对关系持久化到云端 KV，重部署或重启不丢；电脑端空闲常驻监听（启动即轮询、防重叠代数令牌），收到手机端 `hello`/`offer` 自动拉起被控会话；两端会话带连接看门狗自动释放卡死状态。
 - **手机端防连击与连接状态反馈**：点击设备卡片显示「正在连接」状态条并锁定防连击（避免反复 `stopSession` 重建连接），WebRTC 连通后才切入远程画面；20 秒超时给出明确提示并自动清理本地会话。
 - **安装目录自带卸载程序（`Uninstall.exe`）**：双击弹出确认弹窗（是 / 否），点「否」不做任何修改；点「是」结束安装目录内的 `RemoteDesk.exe`/`rd_agent.exe` 等进程，删除指向本目录的桌面/开始菜单/任务栏快捷方式和 Windows「应用」卸载注册项，清空并自删整个软件目录。**绝不删除安装器 `RemoteDesk SETUP.exe`**，且带目录安全校验（拒绝在磁盘根目录、桌面或下载目录根层执行清空）。
@@ -99,7 +99,7 @@ node build/package.js
 ```
 
 - 环境变量：`ELECTRON_DIST` 指向 Electron 发行目录（需包含 `electron.exe`），`SEVENZIP_BIN` 指向 7-Zip 可执行文件；`RCEDIT_BIN` 可覆盖 rcedit 路径（默认尝试相邻 X Craft Launcher 项目的 `electron-winstaller/vendor/rcedit.exe`，找不到时跳过 exe 图标注入）。rcedit 不支持中文路径，脚本会自动复制到系统临时英文目录执行后拷回。
-- 原生代理重编译（仓库已附 `client/rd_agent.exe`，一般无需重编）：
+- 原生代理重编译（仓库已附 `client/rd_agent.exe`，一般无需重编；当前随包版本即由 `client/rd_agent.cpp` 去除 `CAPTUREBLT` 后以 MinGW-w64 GCC 16.2.0 重新编译，仅依赖系统 DLL）：
 
   ```bat
   cl /nologo /O2 /MT /EHsc /utf-8 client\rd_agent.cpp /link user32.lib gdi32.lib ole32.lib shlwapi.lib windowscodecs.lib uuid.lib
@@ -183,6 +183,7 @@ python android/build-apk.py
 
 ## 更新记录
 
+- **beta.0.0.7（修订）**：修复安卓/手机端 → Windows 连接一直超时的根因（渲染层 WebRTC `RTCSessionDescription` 跨 Electron IPC 被克隆成 `{}` 导致 offer 的 SDP 丢失；`rtc.js`/`cloud.js` 发送前统一规整为纯对象，旧 0.0.4 APK 内嵌页与 beta.0.0.7 内嵌页均实测 1–2.5 秒内连通）；修复旧版手机端不回 `pong` 时主机 8–10 秒误判线路断开（`WebRtcLink.lastSeenAt` 记录任意对端消息）；修复远程控制时本机鼠标指针闪烁（`rd_agent.cpp` 的 `BitBlt` 去掉 `CAPTUREBLT` 并重新编译 `rd_agent.exe`）；重做被控悬浮窗为圆形软件图标（最顶层、可拖动），点击展开已连接设备面板并支持断开连接、× 关闭、点空白处/再点图标关闭、左右贴边只显最左 1/3 宽度及点击恢复；修复 `lan_diag.ps1` 防火墙规则不显示问题。
 - **beta.0.0.7**：新增多线路联机与无感切换（云端主线路 + 云端备用线路 + 局域网直连 TCP / WebRTC，后台探测延迟、预热画面并自动切换最低延迟线路，任意时刻至少保留 2 条连接、断线立即接管）；画质门控（高清及以上档位需实测条件达标，自动模式在未达标或未评估时回落流畅）；修复高 DPI/多屏坐标错位、画面黑边点击偏移、手机端延迟显示恒为约 1ms、双指缩放无效、重复 DOM id、模式选择未持久化、多项设置不生效、云端信令串扰与 `sid` 丢失、画质定时器叠加、手机端重连风暴、永久监听竞态、采集组件崩溃后画面冻结、失焦按键/鼠标粘滞等问题；更新 `cloud/server.js`（v1.1.0，保留 `sid`）；许可证升级至 **MITNC-1.1**（MIT + No Capture License，`LicenseRef-MITNC-1.1`，由按名称排除改为按行为排除；v0.0.6 及更早版本仍按 MITNC-1.0），打包脚本同步携带项目 `LICENSE` 并更新 exe 版权字段；安卓端同步更新至 **beta.0.0.7**（`versionCode=7`，内嵌页面由最新手机端源码重新生成，补齐画质门控与手机端修复，版本号显示/比较兼容 `beta.` 前缀）。
 - **v0.0.6**：紧急修复双击后进程在跑但主窗口不显示的问题（`main.js` 重复注册 `rd:cloud:abort` handler 抛异常导致 `createWindow()` 未执行）；新增单实例锁（重复双击只唤起已有窗口）与 4 秒窗口兜底显示。
 - **v0.0.5**：信令会话隔离、ICE 候选排队补发、offer 自动补发、主进程真实中断长轮询、公共 TURN 兜底；悬浮状态圆标仅在远程受控时显示，根目录附 `Uninstall.exe`。
