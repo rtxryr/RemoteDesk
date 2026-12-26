@@ -5,6 +5,11 @@
 class CloudClient {
   call(method, path, { body, query, signal, timeout = 30000 } = {}) {
     if (signal?.aborted) return Promise.reject(new Error('请求已取消'));
+    // 渲染层→主进程走 Electron 结构化克隆，WebRTC 平台对象（RTCSessionDescription 等）克隆后会变成空对象；
+    // 统一按 JSON 语义转成纯数据，确保 SDP / ICE 等字段完整送达主进程。
+    if (body && typeof body === 'object') {
+      try { body = JSON.parse(JSON.stringify(body)); } catch (_) {}
+    }
     const reqId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
     let onAbort = null;
     if (signal) {
