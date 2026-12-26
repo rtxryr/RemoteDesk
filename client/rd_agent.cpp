@@ -668,7 +668,8 @@ static void CaptureLoop() {
             if (srcW > 0 && srcH > 0) {
                 HBITMAP hSrcBmp = CreateCompatibleBitmap(hScreen, srcW, srcH);
                 HGDIOBJ oldSrc = SelectObject(hMem, hSrcBmp);
-                BOOL bltOk = BitBlt(hMem, 0, 0, srcW, srcH, hScreen, srcX, srcY, SRCCOPY | CAPTUREBLT);
+                // 不使用 CAPTUREBLT：它虽能抓到分层窗口，但在部分 Windows 版本/显卡驱动下会导致本机鼠标指针持续闪烁
+                BOOL bltOk = BitBlt(hMem, 0, 0, srcW, srcH, hScreen, srcX, srcY, SRCCOPY);
 
                 HBITMAP hUseBmp = hSrcBmp;
                 HBITMAP hDstBmp = nullptr;
