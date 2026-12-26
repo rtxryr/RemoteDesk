@@ -265,6 +265,7 @@ class WebRtcLink {
     this.rttSamples = [];
     this.rttMs = 0;
     this.lastPongAt = 0;
+    this.lastSeenAt = 0; // 最近一次收到对端任意控制/数据消息的时间（兼容不回 pong 的旧版手机端）
     this.readyAt = 0;
     this.pingSent = new Map();
     this._probeVideo = null;
@@ -733,6 +734,7 @@ class TransportManager {
 
   _onLinkData(link, cmd) {
     if (!cmd || typeof cmd !== 'object') return;
+    if (link) link.lastSeenAt = nowMs();
     if (cmd.kind === 'linkbye') { this._removeLink(link, 'linkbye'); return; }
     if (cmd.kind === 'sessionbye') { this._onRemoteSessionBye(link); return; }
     this.onData(cmd, link.id);
@@ -740,6 +742,7 @@ class TransportManager {
 
   _onLinkControl(link, ctrl) {
     if (!ctrl || !ctrl.type) return;
+    if (link) link.lastSeenAt = nowMs();
     if (ctrl.type === 'ping') {
       if (link && typeof link.sendControl === 'function') {
         link.sendControl({ type: 'pong', id: ctrl.id, clientTime: ctrl.clientTime, hostTime: nowMs() });
@@ -857,8 +860,10 @@ class TransportManager {
   _isUsable(l) {
     if (!l || l.state !== 'ready') return false;
     const now = nowMs();
-    if (!l.lastPongAt && l.readyAt && now - l.readyAt > PONG_TIMEOUT) return false;
-    if (l.lastPongAt && now - l.lastPongAt > PONG_TIMEOUT * 2) return false;
+    // 旧版安卓/网页端只发 ping、不回 pong：把收到的对端 ping/输入等任意消息也视为存活信号
+    const aliveAt = Math.max(l.lastPongAt || 0, l.lastSeenAt || 0);
+    if (!aliveAt && l.readyAt && now - l.readyAt > PONG_TIMEOUT) return false;
+    if (aliveAt && now - aliveAt > PONG_TIMEOUT * 2) return false;
     if (this.role === 'controller' && !l.mediaReady) return false;
     return true;
   }

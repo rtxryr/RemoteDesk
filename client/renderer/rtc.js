@@ -247,7 +247,15 @@ class RemoteSession {
   async post(type, data) {
     if (!this.active || !this.session) return;
     const { pairId, longCode, deviceId } = this.session;
-    return this.cloud.postSignal({ pairId, longCode, from: deviceId, type, data, sid: this.sid });
+    // RTCSessionDescription / RTCIceCandidate 是 WebRTC 平台对象，直接跨 Electron IPC 克隆会变成空对象（SDP 丢失），
+    // 导致对端收到 data:{} 无法 setRemoteDescription；发信号前统一转成纯对象。
+    let plain = data;
+    if ((type === 'offer' || type === 'answer') && data && typeof data === 'object') {
+      plain = { type: String(data.type || type), sdp: String(data.sdp || '') };
+    } else if (data && typeof data === 'object' && typeof data.toJSON === 'function') {
+      try { plain = data.toJSON(); } catch (_) { plain = data; }
+    }
+    return this.cloud.postSignal({ pairId, longCode, from: deviceId, type, data: plain, sid: this.sid });
   }
 
   // 未连通期间定期心跳与补发 offer：防止首次 offer/answer 丢失导致永久卡死
