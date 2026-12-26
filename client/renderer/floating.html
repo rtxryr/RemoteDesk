@@ -8,29 +8,20 @@
 </head>
 <body>
 <div class="float-root" id="root">
-  <div class="badge" id="badge" title="RemoteDesk · 长按拖动，贴边隐藏">
-    <svg viewBox="0 0 48 48" fill="none" aria-hidden="true">
-      <rect x="5" y="7" width="38" height="27" rx="8" fill="rgba(255,255,255,.16)" stroke="rgba(255,255,255,.9)" stroke-width="2.4"></rect>
-      <path d="M18 40h12M24 34v6" stroke="rgba(255,255,255,.85)" stroke-width="2.4" stroke-linecap="round"></path>
-      <path d="M14 20l5 4.5-5 4.5M22.5 29h8" stroke="#23d79b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"></path>
-      <circle cx="35" cy="12" r="3.6" fill="#23d79b"></circle>
-    </svg>
-  </div>
-  <div class="peek" id="peek" hidden></div>
-  <div class="notice" id="notice" hidden>
-    <div class="notice-top">
-      <span class="notice-dot" id="noticeDot"></span>
-      <span id="noticeTitle">当前电脑正在被远程控制中</span>
+  <div class="panel" id="panel" hidden>
+    <div class="panel-head">
+      <span class="panel-dot"></span>
+      <span class="panel-title">已连接设备</span>
+      <button class="panel-close" id="panelClose" type="button" title="关闭" aria-label="关闭">
+        <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path></svg>
+      </button>
     </div>
-    <div class="notice-row">
-      <svg class="ghost-mouse" viewBox="0 0 28 36" fill="none" aria-hidden="true">
-        <path d="M14 2C7.9 2 3 7.4 3 14v9c0 6.1 4.9 11 11 11s11-4.9 11-11v-9C25 7.4 20.1 2 14 2Z" fill="rgba(255,255,255,.28)" stroke="rgba(255,255,255,.72)" stroke-width="1.6"></path>
-        <path d="M14 2v13" stroke="rgba(255,255,255,.55)" stroke-width="1.4"></path>
-        <rect x="12.4" y="6" width="3.2" height="6" rx="1.6" fill="#23d79b" opacity=".85"></rect>
-      </svg>
-      <span class="notice-sub" id="noticeSub">鼠标与键盘由主控端操作 · 点击图标可再次查看</span>
-    </div>
+    <div class="panel-list" id="panelList"></div>
+    <div class="panel-empty" id="panelEmpty" hidden>当前没有已连接的设备</div>
   </div>
+  <button class="badge" id="badge" type="button" title="RemoteDesk · 点击查看连接设备，按住拖动" aria-label="RemoteDesk 悬浮图标">
+    <img class="badge-icon" src="../icon.png" alt="RemoteDesk" draggable="false">
+  </button>
 </div>
 <script src="floating.js"></script>
 </body>
