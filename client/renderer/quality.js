@@ -2,14 +2,14 @@
 
 // 码率 / 清晰度实时自适应控制器（与手机端画质档位一致）
 const QUALITY_PRESETS = {
-  auto:     { min: 600_000,   max: 28_000_000, start: 9_000_000,  fps: 30, scale: 1,    quality: 90, maxWidth: 3200 },
-  smooth:   { min: 180_000,   max: 1_800_000,  start: 900_000,    fps: 24, scale: 1.35, quality: 64, maxWidth: 1280 },
-  hd:       { min: 2_000_000, max: 16_000_000, start: 9_000_000,  fps: 30, scale: 1,    quality: 90, maxWidth: 2560 },
-  ultra:    { min: 4_000_000, max: 26_000_000, start: 14_000_000, fps: 30, scale: 1,    quality: 93, maxWidth: 3200 },
-  original: { min: 6_000_000, max: 45_000_000, start: 22_000_000, fps: 30, scale: 1,    quality: 97, maxWidth: 0 },
+  auto:     { min: 2_500_000, max: 20_000_000, start: 10_000_000, fps: 30, scale: 1, quality: 90, maxWidth: 2560 },
+  smooth:   { min: 1_200_000, max: 8_000_000,  start: 5_000_000,  fps: 24, scale: 1, quality: 85, maxWidth: 1920 },
+  hd:       { min: 4_000_000, max: 18_000_000, start: 12_000_000, fps: 30, scale: 1, quality: 92, maxWidth: 2560 },
+  ultra:    { min: 8_000_000, max: 28_000_000, start: 18_000_000, fps: 30, scale: 1, quality: 95, maxWidth: 3200 },
+  original: { min: 12_000_000, max: 45_000_000, start: 28_000_000, fps: 30, scale: 1, quality: 97, maxWidth: 0 },
   // 兼容旧值
-  sharp:    { min: 2_000_000, max: 16_000_000, start: 9_000_000,  fps: 30, scale: 1,    quality: 92, maxWidth: 3200 },
-  balanced: { min: 1_000_000, max: 12_000_000, start: 6_000_000,  fps: 30, scale: 1,    quality: 88, maxWidth: 2560 },
+  sharp:    { min: 4_000_000, max: 18_000_000, start: 12_000_000, fps: 30, scale: 1, quality: 92, maxWidth: 3200 },
+  balanced: { min: 2_500_000, max: 16_000_000, start: 10_000_000, fps: 30, scale: 1, quality: 90, maxWidth: 2560 },
 };
 
 const QUALITY_TIER_NAME = {
@@ -46,6 +46,7 @@ class AdaptiveQuality {
     this.bitrate = initPreset.start;
     this.fps = initPreset.fps;
     this.scale = initPreset.scale;
+    this.maxWidth = initPreset.maxWidth;
     this.report = { bitrateKbps: 0, fps: 0, rttMs: 0, lossPct: 0, width: 0, height: 0, tier: '--', codec: '--' };
   }
 
@@ -68,6 +69,7 @@ class AdaptiveQuality {
     this.bitrate = p.start;
     this.fps = p.fps;
     this.scale = p.scale;
+    this.maxWidth = p.maxWidth;
     this.lastAdjust = 0;
   }
 
@@ -77,9 +79,10 @@ class AdaptiveQuality {
     this.pc = pc;
     this.sender = sender || null;
     this.track = track || null;
+    if (this.track) { try { this.track.contentHint = 'detail'; } catch (_) {} }
     this.prev = null;
     this._resetToPreset();
-    this.apply(true);
+    this.apply(true, 'attach');
     this.timer = setInterval(() => this.tick(), 1500);
   }
 
@@ -99,8 +102,7 @@ class AdaptiveQuality {
     if (this.mode === mode) return true;
     this.mode = mode;
     this._resetToPreset();
-    this.apply(true);
-    this.onApply({ maxBitrate: this.bitrate, fps: this.fps, scale: this.scale, reason: 'mode', mode: this.mode, effectiveMode: this.effectiveMode() });
+    this.apply(true, 'mode');
     return true;
   }
 
@@ -109,33 +111,49 @@ class AdaptiveQuality {
     if (this.hdCapable === v) return;
     this.hdCapable = v;
     this._resetToPreset();
-    this.apply(true);
-    this.onApply({ maxBitrate: this.bitrate, fps: this.fps, scale: this.scale, reason: 'capability', mode: this.mode, effectiveMode: this.effectiveMode() });
+    this.apply(true, 'capability');
   }
 
   setPeerFeedback(fb) {
     this.peerFeedback = fb;
   }
 
-  async apply(force = false) {
+  _applyPayload(reason) {
+    const preset = this.presetForMode();
+    return {
+      maxBitrate: this.bitrate, fps: this.fps, scale: this.scale,
+      maxWidth: this.maxWidth, quality: preset.quality || 90,
+      reason: reason || 'apply', mode: this.mode, effectiveMode: this.effectiveMode(),
+    };
+  }
+
+  async apply(force = false, reason = 'apply') {
     if (!this.sender || !this.pc) return;
     try {
       const params = this.sender.getParameters();
-      // 远程桌面优先保住文字分辨率，拥塞时先降帧率而不是把画面缩小
-      if (this.effectiveMode() !== 'smooth') params.degradationPreference = 'maintain-resolution';
+      // 远程桌面优先保住文字分辨率，拥塞时先降帧率与码率而不是把画面缩小
+      params.degradationPreference = 'maintain-resolution';
+      let srcW = 0;
+      try { srcW = this.track?.getSettings?.().width || 0; } catch (_) {}
+      const targetW = this.maxWidth > 0 ? this.maxWidth : 0;
+      const effScale = Math.max(this.scale || 1, (targetW > 0 && srcW > targetW) ? srcW / targetW : 1);
       if (params.encodings && params.encodings.length) {
         const enc = params.encodings[0];
-        if (force || enc.maxBitrate !== Math.round(this.bitrate)) enc.maxBitrate = Math.round(this.bitrate);
-        if (force || enc.maxFramerate !== this.fps) enc.maxFramerate = this.fps;
-        if (force || enc.scaleResolutionDownBy !== this.scale) enc.scaleResolutionDownBy = this.scale;
+        enc.maxBitrate = Math.round(this.bitrate);
+        enc.maxFramerate = this.fps;
+        enc.scaleResolutionDownBy = Number(effScale.toFixed(3));
         await this.sender.setParameters(params);
       }
-      if (this.track && typeof this.track.applyConstraints === 'function') {
-        try { await this.track.applyConstraints({ frameRate: { ideal: this.fps } }); } catch (_) {}
+      if (this.track) {
+        try { this.track.contentHint = 'detail'; } catch (_) {}
+        if (typeof this.track.applyConstraints === 'function') {
+          try { await this.track.applyConstraints({ frameRate: { ideal: this.fps } }); } catch (_) {}
+        }
       }
-      this.onApply({ maxBitrate: this.bitrate, fps: this.fps, scale: this.scale });
+      this.onApply(this._applyPayload(reason));
     } catch (e) {
       console.warn('[quality] setParameters failed:', e.message);
+      this.onApply(this._applyPayload(reason));
     }
   }
 
@@ -244,33 +262,32 @@ class AdaptiveQuality {
       p.max
     );
     let next = this.bitrate;
-    let nextScale = this.scale;
+    let nextMaxW = this.maxWidth || p.maxWidth;
     let nextFps = this.fps;
 
-    const bad = s.lossPct > 5 || s.rttMs > 260 || (s.bitrateKbps > 0 && bw < s.bitrateKbps * 1.1 && bw > 0);
-    const good = s.lossPct < 1.5 && s.rttMs < 110 && (!s.availOut || bw > Math.max(this.bitrate * 1.6, 2_000_000));
+    const bad = s.lossPct > 4 || s.rttMs > 200 || (s.bitrateKbps > 0 && bw < s.bitrateKbps * 1.05 && bw > 0);
+    const good = s.lossPct < 1.5 && s.rttMs < 110 && (!s.availOut || bw > Math.max(this.bitrate * 1.4, 3_000_000));
 
     if (bad) {
-      next = Math.max(p.min, Math.min(this.bitrate * 0.78, bw * 0.8 || this.bitrate * 0.78));
-      nextScale = Math.min(1.5, this.scale + (s.lossPct > 5 || s.rttMs > 300 ? 0.2 : 0.1));
-      nextFps = s.rttMs > 300 ? 18 : 24;
+      next = Math.max(p.min, Math.min(this.bitrate * 0.8, bw * 0.8 || this.bitrate * 0.8));
+      nextMaxW = (s.lossPct > 8 || s.rttMs > 300 || bw < 3_000_000) ? 1600 : 1920;
+      nextFps = s.rttMs > 280 ? 20 : 24;
     } else if (good) {
-      next = Math.min(p.max, Math.max(this.bitrate * 1.3, Math.min(bw * 0.82, p.max)));
-      nextScale = Math.max(1.0, this.scale - 0.2);
+      next = Math.min(p.max, Math.max(this.bitrate * 1.25, Math.min(bw * 0.8, p.max)));
+      nextMaxW = p.maxWidth;
       nextFps = 30;
     } else {
-      // 稳定区间：轻度向可用带宽收敛
       if (bw > 0) next = Math.max(p.min, Math.min(p.max, bw * 0.78));
+      if (nextMaxW > 1920 && bw < 5_000_000) nextMaxW = 1920;
     }
     next = Math.max(p.min, Math.min(p.max, Math.round(next / 50_000) * 50_000));
-    if (Math.abs(next - this.bitrate) < 60_000 && Math.abs(nextScale - this.scale) < 0.05) return;
+    if (Math.abs(next - this.bitrate) < 60_000 && nextMaxW === this.maxWidth && nextFps === this.fps) return;
 
     this.bitrate = next;
-    this.scale = Number(nextScale.toFixed(2));
+    this.maxWidth = nextMaxW;
     this.fps = nextFps;
     this.lastAdjust = now;
-    this.apply();
-    this.onApply({ maxBitrate: this.bitrate, fps: this.fps, scale: this.scale, reason: bad ? 'down' : 'up' });
+    this.apply(false, bad ? 'down' : (good ? 'up' : 'steady'));
   }
 }
 
