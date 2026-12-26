@@ -132,20 +132,21 @@ function updateQualityGateUi() {
     hint.textContent = allowHigh
       ? '当前网络与设备条件满足高清要求，可开启高清 / 超清 / 原画'
       : (S.session
-        ? '当前条件不足（帧率、延迟、丢包或分辨率未达标），高清及以上档位不可开启，自动模式将使用流畅档'
+        ? '当前条件不足（延迟、丢包或分辨率未达标），高清及以上档位不可开启，自动模式将使用流畅档'
         : '连接后将自动评估网络与设备条件，满足后才可开启高清及以上档位');
   }
   if (sel.value !== (S.config.qualityMode || 'auto') && !S.session) sel.value = S.config.qualityMode || 'auto';
 }
 
-// 被控端（编码/采集方）判定高清条件：物理分辨率 ≥ 1280×720、实测帧率 ≥ 15、延迟 ≤ 180ms、丢包 ≤ 4%
+// 被控端判定高清条件：源分辨率 ≥ 1280×720、线路已连接、链路 RTT ≤ 180ms、丢包 ≤ 4%
+// 注：静态桌面编码器会跳帧，编码输出 fps 低不代表网络不满足高清条件
 function evaluateHostCapability(r) {
   const ph = displayPhysical(S.activeDisplay || S.displays[0]);
   const srcOk = !ph || (ph.width >= 1280 && ph.height >= 720);
-  const ok = srcOk
-    && (Number(r.fps) || 0) >= 15
-    && (Number(r.rttMs) || 0) <= 180
-    && (Number(r.lossPct) || 0) <= 4;
+  const linkRtt = Number(S.rtc?.links?.get(S.rtc?.activeId)?.rttMs) || 0;
+  const rtt = Number(r.rttMs) || Number(S.transportInfo?.rttMs) || linkRtt || 0;
+  const loss = Number(r.lossPct) || 0;
+  const ok = Boolean(srcOk && S.transportConnected && rtt > 0 && rtt <= 180 && loss <= 4);
   if (S.capState !== ok) { S.capState = ok; S.capCount = 1; } else { S.capCount++; }
   if (S.capCount >= 2 && S.hdCapable !== ok) applyHostCapability(ok);
 }
@@ -523,18 +524,61 @@ async function quickConnect(pair) {
   }
 }
 
-// GDI 屏幕捕获：Win32 代理经 fd3 推送 JPEG 帧 → Canvas → MediaStream → WebRTC
-// 不依赖 Windows Graphics Capture，兼容受限会话
-const CAP = { canvas: null, ctx: null, stream: null, pending: null, decoding: false, frames: 0, lastAt: 0 };
+// 采集主路：Windows Graphics Capture（getDisplayMedia）原生流直送 WebRTC；
+// 回退路：GDI 代理 JPEG 帧 → Canvas → MediaStream。被控期间主窗口与悬浮球已设置内容保护不参与采集。
+const CAP = { canvas: null, ctx: null, stream: null, pending: null, decoding: false, frames: 0, lastAt: 0, wgcStream: null, wgcVideo: null, lanTapTimer: null, lanCanvas: null, lanCtx: null, jpegBusy: false, restarting: false };
 let CAP_STREAM_FPS = 30;
 
+function stopLanTap() {
+  if (CAP.lanTapTimer) { clearInterval(CAP.lanTapTimer); CAP.lanTapTimer = null; }
+  CAP.jpegBusy = false;
+}
+
 function resetCaptureCanvas() {
+  stopLanTap();
   if (CAP.stream) CAP.stream.getTracks().forEach((t) => t.stop());
   CAP.canvas = null;
   CAP.ctx = null;
   CAP.stream = null;
+  CAP.wgcStream = null;
+  CAP.wgcVideo = null;
   CAP.pending = null;
   CAP.frames = 0;
+}
+
+// WGC 模式下若局域网 lan-tcp 线路已就绪，按需抽帧编码 JPEG 供该线路发送，保证多线路切换可用
+function startLanTap() {
+  stopLanTap();
+  const c = document.createElement('canvas');
+  const ctx = c.getContext('2d', { alpha: false });
+  CAP.lanCanvas = c;
+  CAP.lanCtx = ctx;
+  CAP.lanTapTimer = setInterval(async () => {
+    if (!CAP.wgcStream || !CAP.wgcVideo || CAP.jpegBusy) return;
+    const v = CAP.wgcVideo;
+    const links = S.rtc?.links;
+    if (!links || typeof links.values !== 'function') return;
+    let hasTcp = false;
+    for (const l of links.values()) {
+      if (l.kind === 'lan-tcp' && l.state === 'ready') { hasTcp = true; break; }
+    }
+    if (!hasTcp) return;
+    const vw = v.videoWidth || 0;
+    const vh = v.videoHeight || 0;
+    if (!vw || !vh) return;
+    const eff = S.quality ? S.quality.effectiveMode() : 'smooth';
+    const preset = QUALITY_PRESETS[eff] || QUALITY_PRESETS.smooth;
+    const maxW = preset.maxWidth > 0 ? preset.maxWidth : vw;
+    const outW = Math.min(vw, maxW);
+    const outH = Math.max(1, Math.round(vh * outW / vw));
+    CAP.jpegBusy = true;
+    try {
+      if (c.width !== outW || c.height !== outH) { c.width = outW; c.height = outH; }
+      ctx.drawImage(v, 0, 0, outW, outH);
+      const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', (preset.quality || 85) / 100));
+      if (blob) rd.lanSendFrame(new Uint8Array(await blob.arrayBuffer()));
+    } catch (_) {} finally { CAP.jpegBusy = false; }
+  }, 100);
 }
 
 async function pumpFrames() {
@@ -563,9 +607,60 @@ async function pumpFrames() {
 
 async function startCapture(display) {
   resetCaptureCanvas();
+  // 输入注入代理始终常驻；WGC 模式下不调用 capture_start 以免 GDI 抢占采集
   await rd.agentStart();
   const d = display || S.activeDisplay;
   S.activeDisplay = d || null;
+  const effMode = S.quality ? S.quality.effectiveMode() : 'smooth';
+  const preset = QUALITY_PRESETS[effMode] || QUALITY_PRESETS.smooth;
+
+  try {
+    if (navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function') {
+      if (d && d.id !== undefined && rd.preferCaptureDisplay) await rd.preferCaptureDisplay(String(d.id)).catch(() => {});
+      const wgc = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: preset.fps || 30, max: 30 }, cursor: 'always' },
+        audio: false,
+      });
+      const track = wgc.getVideoTracks()[0];
+      if (!track) throw new Error('WGC 未返回视频轨');
+      try { track.contentHint = 'detail'; } catch (_) {}
+      const settings = track.getSettings ? track.getSettings() : {};
+      if (settings.width && settings.height) { S.lastFrameWidth = settings.width; S.lastFrameHeight = settings.height; }
+      const v = document.createElement('video');
+      v.muted = true;
+      v.autoplay = true;
+      v.playsInline = true;
+      v.srcObject = wgc;
+      await v.play().catch(() => {});
+      CAP.wgcStream = wgc;
+      CAP.wgcVideo = v;
+      CAP.stream = wgc;
+      track.addEventListener('ended', () => {
+        if (CAP.wgcStream === wgc && S.session?.role === 'host') restartCaptureSource('wgc-ended').catch(() => {});
+      });
+      startLanTap();
+      CAP.frames = 0;
+      CAP.lastAt = Date.now();
+      $('localPip').hidden = true;
+      return {
+        stream: wgc,
+        kind: 'wgc',
+        stop: async () => {
+          if (CAP.wgcStream === wgc) {
+            stopLanTap();
+            CAP.wgcStream = null;
+            CAP.wgcVideo = null;
+          }
+          try { wgc.getTracks().forEach((t) => t.stop()); } catch (_) {}
+        },
+      };
+    }
+  } catch (e) {
+    console.warn('[capture] WGC 不可用，回退 GDI 采集:', e && e.message);
+  }
+
+  CAP.wgcStream = null;
+  CAP.wgcVideo = null;
   const phys = displayPhysical(d);
   const bbox = phys ? [phys.x, phys.y, phys.width, phys.height] : undefined;
   const started = new Promise((resolve, reject) => {
@@ -575,31 +670,50 @@ async function startCapture(display) {
       else if (m.type === 'error' && /capture|agent|pillow|捕获|屏幕/i.test(m.message || '')) { clearTimeout(timer); unsub(); reject(new Error(m.message)); }
     });
   });
-  const preset = QUALITY_PRESETS[S.config.qualityMode || 'auto'] || QUALITY_PRESETS.auto;
+  const maxW = preset.maxWidth > 0 ? Math.min(preset.maxWidth, phys ? phys.width : preset.maxWidth) : 0;
   const ok = await rd.agentCmd({
-    type: 'capture_start', fps: preset.fps, quality: preset.quality,
-    maxWidth: preset.maxWidth > 0 ? Math.min(preset.maxWidth, phys ? phys.width : preset.maxWidth) : 0,
+    type: 'capture_start', fps: preset.fps || 24, quality: preset.quality || 85,
+    maxWidth: maxW,
     ...(bbox ? { bbox } : {}),
   });
   if (!ok) throw new Error('无法启动 Win32 捕获代理');
   await started;
 
-  CAP_STREAM_FPS = preset.fps || 30;
+  CAP_STREAM_FPS = preset.fps || 24;
   CAP.canvas = document.createElement('canvas');
-  CAP.canvas.width = 1280;
-  CAP.canvas.height = 720;
+  CAP.canvas.width = maxW || 1920;
+  CAP.canvas.height = Math.round(CAP.canvas.width * 9 / 16);
   CAP.ctx = CAP.canvas.getContext('2d');
   CAP.stream = CAP.canvas.captureStream(CAP_STREAM_FPS);
-  $('localVideo').srcObject = CAP.stream;
-  $('localPip').hidden = false;
+  $('localPip').hidden = true;
   return {
     stream: CAP.stream,
+    kind: 'gdi',
     stop: async () => {
-      await rd.agentCmd({ type: 'capture_stop' });
+      await rd.agentCmd({ type: 'capture_stop' }).catch(() => {});
       resetCaptureCanvas();
       $('localVideo').srcObject = null;
     },
   };
+}
+
+async function restartCaptureSource(reason) {
+  if (CAP.restarting || !S.session || S.session.role !== 'host') return;
+  CAP.restarting = true;
+  try {
+    const d = S.activeDisplay || S.displays[0];
+    const next = await startCapture(d);
+    if (!S.session || S.session.role !== 'host') { await next.stop().catch(() => {}); return; }
+    const old = S.localStream;
+    S.localStream = next;
+    if (old && old.stop) await old.stop().catch(() => {});
+    const track = next.stream.getVideoTracks()[0];
+    if (track) await S.rtc?.replaceLocalTrack(track);
+  } catch (e) {
+    console.warn('[capture] 重启采集失败 (' + reason + '):', e.message || e);
+  } finally {
+    CAP.restarting = false;
+  }
 }
 
 // 控制指令分发：被控端执行控制请求；主控端接收被控端下发的画质/配置状态
@@ -658,8 +772,12 @@ async function handleHostControl(ctrl) {
     const d = S.displays.find((x) => x.index === idx);
     if (d) {
       S.activeDisplay = d;
-      const ph = displayPhysical(d);
-      await rd.agentCmd({ type: 'capture_config', bbox: [ph.x, ph.y, ph.width, ph.height] });
+      if (CAP.wgcStream) {
+        await restartCaptureSource('setDisplay');
+      } else {
+        const ph = displayPhysical(d);
+        await rd.agentCmd({ type: 'capture_config', bbox: [ph.x, ph.y, ph.width, ph.height] });
+      }
       S.rtc?.sendControl({ type: 'displayAck', index: idx });
     }
   } else if (ctrl.type === 'getWindows') {
@@ -704,6 +822,7 @@ async function beginSession(session, opts = {}) {
       if (S.session !== session) return;
       updateMetrics(r);
       if (session.role === 'host') {
+        if (r.width && r.height) { S.lastFrameWidth = r.width; S.lastFrameHeight = r.height; }
         evaluateHostCapability(r);
         sendHostQualityState();
       } else if (S.rtc) {
@@ -712,16 +831,34 @@ async function beginSession(session, opts = {}) {
     },
     onApply: (info) => {
       if (S.session !== session || session.role !== 'host') return;
-      // 同步调整源端采集质量：网络差时降低采集分辨率/帧率，减轻编码与带宽压力
-      const eff = S.quality ? S.quality.effectiveMode() : 'smooth';
-      const preset = QUALITY_PRESETS[eff] || QUALITY_PRESETS.auto;
-      const quality = eff === 'auto'
-        ? (info.maxBitrate >= 9_000_000 ? 92 : info.maxBitrate >= 4_000_000 ? 88 : 70)
-        : preset.quality;
-      const maxWidth = eff === 'auto'
-        ? (info.scale >= 1.4 ? 1920 : info.scale >= 1.12 ? 2560 : 3200)
-        : preset.maxWidth;
-      rd.agentCmd({ type: 'capture_config', fps: info.fps, quality, maxWidth });
+      // WGC 由编码器编码参数直接控制；GDI 回退路同步调整 JPEG 采集参数
+      if (!CAP.wgcStream) {
+        const ph = displayPhysical(S.activeDisplay || S.displays[0]);
+        const maxWidth = info.maxWidth > 0 ? Math.min(info.maxWidth, ph ? ph.width : info.maxWidth) : (info.maxWidth === 0 ? 0 : undefined);
+        rd.agentCmd({ type: 'capture_config', fps: info.fps, quality: info.quality || 90, ...(maxWidth !== undefined ? { maxWidth } : {}) }).catch(() => {});
+      }
+      // 预热备用 WebRTC 链路同步编码参数，确保无感切换瞬间分辨率与清晰度不回退
+      if (S.rtc && S.rtc.links) {
+        let srcW = 0;
+        try { srcW = S.localStream?.stream?.getVideoTracks?.()[0]?.getSettings?.().width || 0; } catch (_) {}
+        const targetW = info.maxWidth > 0 ? info.maxWidth : 0;
+        const effScale = Number(Math.max(info.scale || 1, (targetW > 0 && srcW > targetW) ? srcW / targetW : 1).toFixed(3));
+        for (const l of S.rtc.links.values()) {
+          if (!l.pc || l.pc === S.quality.pc) continue;
+          const sender = l.pc.getSenders().find((s) => s.track && s.track.kind === 'video');
+          if (!sender) continue;
+          try {
+            const p = sender.getParameters();
+            p.degradationPreference = 'maintain-resolution';
+            if (p.encodings && p.encodings.length) {
+              p.encodings[0].maxBitrate = Math.round(info.maxBitrate);
+              p.encodings[0].maxFramerate = info.fps;
+              p.encodings[0].scaleResolutionDownBy = effScale;
+            }
+            sender.setParameters(p).catch(() => {});
+          } catch (_) {}
+        }
+      }
       if (S.rtc) {
         S.rtc.post('quality', {
           ...info,
@@ -759,6 +896,7 @@ async function beginSession(session, opts = {}) {
     } else {
       $('localPip').hidden = true;
     }
+    $('localPip').hidden = true;
     const mgr = new TransportManager({
       role: session.role,
       session,
@@ -773,8 +911,15 @@ async function beginSession(session, opts = {}) {
           S.transportConnected = true;
           const label = S.transportInfo?.label || '--';
           setStatus(label !== '--' ? `已连接 · ${label}` : '已连接', 'connected');
-          $('placeholder').hidden = true;
-          if (session.role === 'host') { sendHostConfig(); sendHostQualityState(); }
+          if (session.role === 'host') {
+            $('placeholder').hidden = false;
+            $('placeholderTitle').textContent = `正在向「${session.peerDeviceName || '对方'}」共享本机桌面`;
+            $('placeholderDesc').textContent = '本软件窗口与悬浮图标不会出现在对方画面中。可正常操作电脑或最小化本窗口，点右上角“断开”结束共享。';
+            sendHostConfig();
+            sendHostQualityState();
+          } else {
+            $('placeholder').hidden = true;
+          }
         } else if (st === 'switched') {
           S.transportConnected = true;
           const label = (extra && extra.label) || S.transportInfo?.label || '备用线路';
@@ -784,7 +929,7 @@ async function beginSession(session, opts = {}) {
             toast(`已自动切换到更低延迟线路：${label}${extra && extra.rttMs ? ' · ' + extra.rttMs + ' ms' : ''}`, 'ok');
           }
           setStatus(`已连接 · ${label}`, 'connected');
-          $('placeholder').hidden = true;
+          if (session.role !== 'host') $('placeholder').hidden = true;
         } else if (st === 'recovering') {
           S.transportConnected = false;
           setStatus('线路中断，正在自动重连', 'busy');
@@ -803,7 +948,7 @@ async function beginSession(session, opts = {}) {
         const rv = $('remoteVideo');
         if (rv.srcObject !== stream) rv.srcObject = stream;
         try { rv.play().catch(() => {}); } catch (_) {}
-        $('placeholder').hidden = true;
+        if (session.role !== 'host') $('placeholder').hidden = true;
       },
       onData: (cmd, linkId) => {
         if (S.session !== session || session.role !== 'host' || !cmd || !cmd.type) return;
@@ -1134,7 +1279,14 @@ async function onAgentExit(code) {
   const now = Date.now();
   if (now - (S.lastAgentRestartAt || 0) < 10000) return;
   S.lastAgentRestartAt = now;
-  console.warn('[agent] exited', code, 'restarting capture');
+  console.warn('[agent] exited', code, 'restarting agent');
+  if (CAP.wgcStream) {
+    try {
+      await rd.agentStart();
+      await rd.setControlled(true, { deviceName: S.session.peerDeviceName || '', peerDeviceId: S.session.peerDeviceId || '' });
+    } catch (e) { toast('控制代理恢复失败：' + (e.message || e), 'error'); }
+    return;
+  }
   toast('屏幕采集组件异常退出，正在恢复画面…', 'error');
   try {
     const d = S.activeDisplay || S.displays[0];
@@ -1525,8 +1677,10 @@ async function runSelftest() {
   await check('capture', async () => {
     captureHandle = await startCapture();
     const t = captureHandle.stream.getVideoTracks()[0];
-    await new Promise((r) => setTimeout(r, 1200));
-    return { ok: CAP.frames > 0 && t.readyState === 'live', frames: CAP.frames, canvas: [CAP.canvas.width, CAP.canvas.height], settings: t.getSettings(), readyState: t.readyState };
+    await new Promise((r) => setTimeout(r, 1500));
+    const w = captureHandle.kind === 'wgc' ? (CAP.wgcVideo && CAP.wgcVideo.videoWidth) : (CAP.canvas && CAP.canvas.width);
+    const h = captureHandle.kind === 'wgc' ? (CAP.wgcVideo && CAP.wgcVideo.videoHeight) : (CAP.canvas && CAP.canvas.height);
+    return { ok: Boolean(w && h && t.readyState === 'live'), kind: captureHandle.kind, frames: CAP.frames, canvas: [w || 0, h || 0], settings: t.getSettings(), readyState: t.readyState };
   });
   await check('webrtc', async () => {
     if (!captureHandle) throw new Error('无捕获轨道');
@@ -1534,7 +1688,9 @@ async function runSelftest() {
     const b = new RTCPeerConnection({ iceServers: [] });
     const sender = a.addTrack(captureHandle.stream.getVideoTracks()[0], captureHandle.stream);
     let received = 0;
-    b.ontrack = (ev) => { ev.streams[0].onloadedmetadata = () => { received = ev.streams[0].getVideoTracks()[0].getSettings().width || 1; }; };
+    const v = document.createElement('video');
+    v.muted = true; v.autoplay = true; v.playsInline = true;
+    b.ontrack = (ev) => { v.srcObject = ev.streams[0]; v.play().catch(() => {}); };
     a.onicecandidate = ({ candidate }) => candidate && b.addIceCandidate(candidate);
     b.onicecandidate = ({ candidate }) => candidate && a.addIceCandidate(candidate);
     const offer = await a.createOffer();
@@ -1543,17 +1699,22 @@ async function runSelftest() {
     const answer = await b.createAnswer();
     await b.setLocalDescription(answer);
     await a.setRemoteDescription(answer);
-    await new Promise((r) => setTimeout(r, 1200));
     const params = sender.getParameters();
-    params.encodings[0].maxBitrate = 2_500_000;
+    if (!params.encodings || !params.encodings.length) params.encodings = [{}];
+    params.encodings[0].maxBitrate = 8_000_000;
     params.encodings[0].maxFramerate = 30;
-    params.encodings[0].scaleResolutionDownBy = 1.2;
+    params.encodings[0].scaleResolutionDownBy = 1;
+    params.degradationPreference = 'maintain-resolution';
     await sender.setParameters(params);
+    await new Promise((r) => setTimeout(r, 2000));
+    received = v.videoWidth || 0;
     const codecs = (RTCRtpSender.getCapabilities('video')?.codecs || []).map((c) => c.mimeType);
     const stats = [];
     (await b.getStats()).forEach((s) => { if (s.type === 'inbound-rtp' && s.kind === 'video') stats.push({ frames: s.framesDecoded, w: s.frameWidth, h: s.frameHeight }); });
+    const decoded = (stats[0] && stats[0].frames) || 0;
+    v.remove();
     a.close(); b.close();
-    return { ok: a.connectionState !== 'failed', stateA: a.connectionState, stateB: b.connectionState, received, setParameters: true, stats, codecs: codecs.slice(0, 8) };
+    return { ok: a.connectionState !== 'failed' && decoded > 0 && received > 0, stateA: a.connectionState, stateB: b.connectionState, received, setParameters: true, stats, codecs: codecs.slice(0, 8) };
   });
   if (captureHandle) await captureHandle.stop();
   result.ok = result.errors.length === 0;
