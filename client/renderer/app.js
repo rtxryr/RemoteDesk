@@ -751,7 +751,10 @@ async function beginSession(session, opts = {}) {
       S.displays = await rd.displays().catch(() => []);
       S.localStream = await startCapture(S.activeDisplay || S.displays[0]);
       await rd.agentStart();
-      await rd.setControlled(true);
+      await rd.setControlled(true, {
+        deviceName: session.peerDeviceName || '',
+        peerDeviceId: session.peerDeviceId || '',
+      });
       await rd.lanActive(true).catch(() => {});
     } else {
       $('localPip').hidden = true;
@@ -1140,7 +1143,10 @@ async function onAgentExit(code) {
     const track = S.localStream.stream.getVideoTracks()[0];
     if (track) S.rtc?.replaceLocalTrack(track);
     await rd.agentStart();
-    await rd.setControlled(true);
+    await rd.setControlled(true, {
+      deviceName: S.session.peerDeviceName || '',
+      peerDeviceId: S.session.peerDeviceId || '',
+    });
   } catch (e) {
     toast('画面恢复失败：' + (e.message || e), 'error');
   }
@@ -1455,6 +1461,10 @@ async function init() {
   rd.onLanMessage((evt) => { S.rtc?.onLanMessage(evt); });
   rd.onLanFrame((evt) => { S.rtc?.onLanFrame(evt); });
   rd.onLanClosed((evt) => { S.rtc?.onLanClosed(evt); });
+  // 悬浮图标面板中点击「断开连接」：与主界面断开按钮一致，结束当前会话
+  rd.onFloatDisconnect(() => {
+    if (S.session) endSession(true);
+  });
   bindUI();
   setupInputForwarding();
   renderPairs();
